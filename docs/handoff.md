@@ -1,5 +1,14 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 9）Android 0.2.0 code 37 性能复核及首次固定正式签名
+
+- 对照 `71ac80f` 至 `1ee137c`。code 36 魅族 21 已进王国城堡和实战，用户确认登录礼包报错后已领到。其与 QQ 回跳时的网络 error 分开记录，未重试领取、未修改活动 HTTP/Socket、未确认根因。用户特许的两次画面读取中第一次工具未能显示，第二次只见联动加载 0%，没有可归因的错误码。未保存画面到仓库。上一条“验收通过”仅适用于进入和显示。
+- **失败证据**。用户明确报告战斗动画和音乐严重卡顿。code 36 只读 SurfaceFlinger 游戏 SurfaceView 两个可能重叠的窗口各取 127 次呈现，跨度约 18.4/16.3 秒，间隔中位数均 99.8 ms，最长约 1181 ms。内容线程采样 87%/94% 单核，CanvasRenderer 22.5%/33%。当时两个活动音轨系统 underruns 均为 0，不能排除内容线程供音断续，未录音。战斗连续采样各进程 PSS 合计约 2.51–2.60 GiB，另有 22:32:29 的短时 5003 MiB，未据此判定内存泄漏。红条还可能由 UI_HIDDEN=20 被当成高压并一直保留造成。
+- **已修复并在本地验证**。原版 `a7cf621` 用实际 XPI 的 checkOptions/load/reload/configureBuilder 做离线复现，选 low/high 后重载仍得到 medium。现仅在用户重载已核验的主电影时写入 loadedConfig.quality，复测 medium→low→high→medium 与预期一致，未运行游戏 Wasm。无已存偏好时采用 low/1.0x；关闭诊断时解绑 trace；纠正内存提示与采样口径。兼容扩展升 1.6.0，修复 QQ 授权脚本注册竞态、延迟投递、过早成功提示和待回跳超时清理。未改引擎、包名、游戏时钟、系统设置或音量。
+- **本地证据**。Node 85/85、独立 iOS bridge 7/7、Python 6/6、JVM 23/23。初次尝试 testReleaseUnitTest 失败，项目没有该任务。改用 testDebugUnitTest、lintDebug/Release（0 错，26/27 警告）、assembleDebug、assembleDebugAndroidTest、assembleRelease，JBR 25 构建成功。原版 XPI 下载曾超时，恢复后 SHA-256 匹配锁。原测试签名本地包 v2/v3、16 KiB 对齐、Ruffle 与 12 个兼容资源逐字节通过，SHA-256 `ee3e6646e0ccee574c5bc5634a147360b2dffbeb6f1de2d69962b64ca180afd5`。无线 adb install -r Success，查询 code 37，首次安装时间未变。
+- **正式发布**。11 月候选证书未公开发行，原仓库 Secret 数量为 0。用户明确同意首次正式版新建固定长期签名。仓库已设置 Actions Secret，恢复材料仅在用户私有目录。公开证书指纹与流程见 [签名说明](android-release.md)。仅 main 手动 publish 才允许正式发行，必须同次引擎、Debug、smoke、Release 签名和校验通过。此前手机测试签名独立保留。推送后核实工作流、标签和附件。
+- **待验收**。新版真实 QQ 冷启动和授权回跳、礼包稳定性、战斗帧间隔和音乐、长时间游玩均未复测。下次由用户在非战斗时确认「流畅 + 1.0x」并热重载，再对比同一场景。正式签名首次安装及后续同签名升级尚未在手机验证。
+
 ## 2026-12-27（续 8）：真机验收通过、旧版缓存清理与 README 实机演示图上线
 
 - **魅族 21 真机验收结果（`0.2.0` / `versionCode 36`）**：

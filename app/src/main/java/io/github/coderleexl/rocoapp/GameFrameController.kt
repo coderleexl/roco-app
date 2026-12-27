@@ -85,6 +85,12 @@ class GameFrameController(private val log: DiagnosticLog) {
                                 log.record("game-view-active", number = if (frame.gameView) 1 else 0)
                                 state.presentation(state.frames.values.any { it.gameView })
                             }
+                            "qq-frame-unavailable" -> {
+                                if (allowsPresentationPage(sender.url)) {
+                                    log.record("qq-frame-unavailable")
+                                    state.feedback("登录页未就绪，请重新登录")
+                                }
+                            }
                             "game-view-failed" -> {
                                 log.record("game-view-unavailable")
                                 state.feedback("暂时无法切换游戏画面，可返回后重试")

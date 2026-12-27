@@ -4,13 +4,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the signed Android Release on main after all checks pass
+        type: boolean
+        default: false
 permissions:
   contents: read
 defaults:
   run:
     shell: bash
 concurrency:
-  group: android-${{ github.ref }}
+  # Keep a later push from cancelling a requested Release halfway through publication.
+  group: android-${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[android-release]')) && github.run_id || github.ref }}
   # Keep the running checks when a requested release is queued behind them.
   cancel-in-progress: ${{ !contains(github.event.head_commit.message, '[release]') }}
 jobs:
@@ -170,9 +176,25 @@ jobs:
         with:
           name: smoke-reports
           path: test-results/
+  android-release:
+    needs: [engine, build, smoke]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && contains(github.event.head_commit.message, '[android-release]')))
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android-release.yml
+    with:
+      publish: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    secrets:
+      ANDROID_RELEASE_SIGNING_JSON: ${{ secrets.ANDROID_RELEASE_SIGNING_JSON }}
   release:
     needs: [engine, build, smoke]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      contains(github.event.head_commit.message, '[release]') &&
+      !contains(github.event.head_commit.message, '[android-release]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

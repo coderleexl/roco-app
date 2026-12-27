@@ -1,47 +1,24 @@
-# Android Release 签名与发布
+# 时光匣 Android 正式版
 
-2026-11-18 用户授权创建新的长期签名密钥。公开证书 SHA256：
+从 0.2.0（versionCode 37）起，GitHub Actions 统一使用一张长期证书签名。安装包支持 Android 8.0 及以上的 64 位 ARM 设备。应用 ID 保持 `io.github.coderleexl.rocoapp`。
 
-`e93924f77e71d2703b86d3c9ed4f6a0b89db0d09f059abf9c586facced80c40c`
+正式签名证书 SHA-256
 
-密钥、密码和 `github-secret.json` 只保存在用户的私有备份中，不在本仓库或公开 Release。
-新签名不能直接覆盖以前的 Debug/其他签名安装；不要为了安装而直接卸载有重要数据的旧 App。
-后续更新始终使用此密钥，发布时还需维护递增的 versionCode。
+`8fd116fcc9ac99ad4a5c53e3126e11332c8ef8be2672c7b2b8f1e912c0fd00e4`
 
-## 一次性配置 GitHub
+同一证书签名的更高版本可以覆盖升级。旧版 Debug、本地测试签名和 2026 年 11 月未公开发行的候选签名均不同。遇到签名不匹配请保留原安装，切勿卸载或清数据。APK 的 SHA-256 每版都会变化，签名证书指纹保持不变。
 
-1. 解压私有签名备份，打开 `github-secret.json`，复制完整文件内容。
-2. 仓库 Settings → Secrets and variables → Actions → New repository secret。
-3. Name 填 `ANDROID_RELEASE_SIGNING_JSON`，Secret 粘贴上述 JSON，保存。
-4. Actions → Android signed Release APK → Run workflow，选择 main。
+## 换电脑如何构建
 
-GitHub 连接可推送代码，但当前不提供写入 Actions Secrets 的能力；不能用公开文件代替 Secret。
-如果云端尚未配置此项，流程仍会完成 Release 编译和验证，上传明确标注的未签名 APK artifact，但跳过签名和公开发行步骤。不会临时生成密钥或用 Debug 签名冒充。
-不要将 `github-secret.json` 当作公开附件上传。
+1. 在任意电脑提交代码到 main。正式发布前递增 `app/build.gradle.kts` 的 versionCode，设置未发布的 versionName，并准备 `docs/releases/<versionName>.md`。
+2. 在 [Actions → Android build and smoke test](https://github.com/coderleexl/roco-app/actions/workflows/android.yml) 点 Run workflow，选择 main。默认不勾选 publish，生成可下载的 `time-casket-android-release` 构建。提交信息含 `[android-release]` 的 main 推送也可请求该构建。
+3. 需要正式公开发布时，在同一入口勾选 publish。成功后在 [Releases](https://github.com/coderleexl/roco-app/releases) 下载 `time-casket-<版本>-release.apk`。旧的 `[release]` 标记只用于 Debug 预发布。
+4. 用同页的 `SHA256SUMS.txt` 核对文件。可用 Android Build Tools 的 `apksigner verify --verbose --print-certs 文件名.apk` 核对上方证书指纹。
 
-## 自动流程
+## 构建检查和密钥维护
 
-修改签名工作流或签名脚本并推送 main 会自动触发；也可在 Actions 手动运行。构建 artifact 名称为 `time-casket-android-release`。未配置 Secret 时其中的 `*-unsigned.apk` 不能直接安装。
+同一次运行需先通过引擎回归、Debug 单元测试、lint、构建和 GeckoView 样例。随后使用该运行的引擎编译 Release，执行 lintRelease、签名、证书指纹、包名、版本号、ABI、非调试标记、16 KiB 对齐和完整 Ruffle 资源校验。公开前再次核对 APK 摘要。不会覆盖已有标签或同名版本。
 
-- 从已发布 v0.1.27 APK 校验并恢复固定修复引擎，保留标准/MVP运行时。
-- Node/Python边界测试、JVM单元测试、lintRelease 和 assembleRelease。
-- 用仓库 Secret 中的长期密钥对 Release APK 做16KB对齐和签名。
-- 验证签名、公钥证书指纹、对齐及全部内嵌 Ruffle 资源，再发布独立
-  `android-v0.1.27-release.1` pre-release，不覆盖已有安卓/iOS版本。
-- 输出 `time-casket-0.1.27-release.apk`、校验文件和发布说明。不上传私钥/密码/Secret。
+正式签名仅由 Actions 使用仓库 Secret `ANDROID_RELEASE_SIGNING_JSON`。日常开发无需在电脑间复制密钥。缺少配置时只保留带 unsigned 标记的不可安装产物，证书不符时签名检查失败。不要把本地调试签名作为正式签名。
 
-Release 构建关闭 Debug、自检及 Gecko 远程调试。仍为实验性游戏兼容浏览器，完整游戏兼容性以真机验收为准。
-
-## 本机签名
-
-向进程环境提供 `ANDROID_RELEASE_SIGNING_JSON` 后运行：
-
-```sh
-python3 tools/sign_android_release.py \
-  --tools "$ANDROID_HOME/build-tools/36.0.0" \
-  --input app/build/outputs/apk/release/app-release-unsigned.apk \
-  --output release-assets/time-casket-0.1.27-release.apk \
-  --expected-cert e93924f77e71d2703b86d3c9ed4f6a0b89db0d09f059abf9c586facced80c40c
-```
-
-密码通过权限受限的临时文件传给签名工具，不放进命令行参数或输出日志。
+如需恢复配置，由管理员使用原始受保护备份，在可信本机将 `keystore_base64`、`alias`、`store_password`、`key_password` 四个字段组成 JSON，经标准输入写入同名 Secret。先核对证书指纹，再运行一次未勾选 publish 的构建。私钥、密码和 JSON 不进入仓库、日志、工单或发行附件。请保留独立的加密离线备份。

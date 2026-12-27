@@ -12,8 +12,9 @@ enum class MemoryHealth(val label: String) {
 
 object MemoryHealthPolicy {
     fun classify(pssMb: Int, trimLevel: Int = 0): MemoryHealth {
-        if (trimLevel >= 15 || pssMb >= 3600) return MemoryHealth.HIGH
-        if (trimLevel >= 10 || pssMb >= 2200) return MemoryHealth.ELEVATED
+        // TRIM_MEMORY_UI_HIDDEN (20) also occurs during a normal QQ round trip.
+        if (trimLevel == 15 || trimLevel >= 40 || pssMb >= 3600) return MemoryHealth.HIGH
+        if (trimLevel == 10 || pssMb >= 2200) return MemoryHealth.ELEVATED
         return MemoryHealth.NORMAL
     }
 }

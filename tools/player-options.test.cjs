@@ -60,13 +60,16 @@ test('manifest injects player preferences in main world before loading, only off
   assert.deepEqual(scripts[0].matches,['https://17roco.qq.com/*','https://web2.17roco.qq.com/*']);
 });
 
-test('game page defaults quality to medium, caps high DPR, and validates runtime perf updates',()=>{
+test('game defaults to low quality at 1x, respects saved values and syncs trace only on changes',()=>{
   const store=new Map();
   const sessionStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))};
   const win={location:{href:'https://web2.17roco.qq.com/game'},devicePixelRatio:3,sessionStorage};
   vm.runInNewContext(fs.readFileSync(require.resolve(scriptPath),'utf8'),{window:win,URL});
-  assert.equal(win.RufflePlayer.config.quality,'medium');
-  assert.equal(win.devicePixelRatio,1.5);
+  assert.equal(win.RufflePlayer.config.quality,'low');
+  assert.equal(win.devicePixelRatio,1);
+  assert.equal(win.__timeCasketPerf.diagnostics,false);
+  const trace=[];
+  win.__timeCasketSyncTrace=()=>trace.push(win.__timeCasketPerf.diagnostics);
   assert.equal(win.__timeCasketNativeDpr,3);
   win.__timeCasketApplyPerf('low',1,false);
   assert.equal(win.RufflePlayer.config.quality,'low');
@@ -74,7 +77,7 @@ test('game page defaults quality to medium, caps high DPR, and validates runtime
   assert.equal(win.__timeCasketPerf.diagnostics,false);
   assert.equal(store.get('__tc_quality'),'low');
   assert.equal(store.get('__tc_dpr_cap'),'1');
-  assert.equal(store.get('__tc_diag'),'0');
+  assert.deepEqual(trace,[]);
   win.__timeCasketApplyPerf('SECRET',999,'nope');
   assert.equal(win.RufflePlayer.config.quality,'low');
   assert.equal(win.devicePixelRatio,1);
@@ -82,4 +85,11 @@ test('game page defaults quality to medium, caps high DPR, and validates runtime
   assert.equal(win.RufflePlayer.config.quality,'high');
   assert.equal(win.devicePixelRatio,3);
   assert.equal(win.__timeCasketPerf.diagnostics,true);
+  win.__timeCasketApplyPerf('medium',1.5,false);
+  assert.deepEqual(trace,[true,false]);
+  assert.equal(store.get('__tc_diag'),'0');
+  const next={location:win.location,devicePixelRatio:3,sessionStorage};
+  vm.runInNewContext(fs.readFileSync(require.resolve(scriptPath),'utf8'),{window:next,URL});
+  assert.equal(next.RufflePlayer.config.quality,'medium');
+  assert.equal(next.devicePixelRatio,1.5);
 });

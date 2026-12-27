@@ -31,10 +31,14 @@ class SettingsAndMemoryPolicyTest {
     @Test
     fun renderQualityAndDprCapWireFallbacks() {
         assertEquals(RenderQuality.LOW, RenderQuality.fromWire("low"))
-        assertEquals(RenderQuality.MEDIUM, RenderQuality.fromWire("unknown"))
+        assertEquals(RenderQuality.LOW, RenderQuality.fromWire("unknown"))
+        assertEquals(RenderQuality.LOW, RenderQuality.fromWire(null))
+        assertEquals(RenderQuality.MEDIUM, RenderQuality.fromWire("medium"))
+        assertEquals(RenderQuality.HIGH, RenderQuality.fromWire("high"))
         assertEquals(DprCap.X1_0, DprCap.fromWire(1.0))
         assertEquals(DprCap.NATIVE, DprCap.fromWire(0.0))
-        assertEquals(DprCap.X1_5, DprCap.fromWire(9.9))
+        assertEquals(DprCap.X1_0, DprCap.fromWire(9.9))
+        assertEquals(DprCap.X1_5, DprCap.fromWire(1.5))
     }
 
     @Test
@@ -43,5 +47,11 @@ class SettingsAndMemoryPolicyTest {
         assertEquals(MemoryHealth.ELEVATED, MemoryHealthPolicy.classify(2400, 0))
         assertEquals(MemoryHealth.HIGH, MemoryHealthPolicy.classify(3700, 0))
         assertEquals(MemoryHealth.HIGH, MemoryHealthPolicy.classify(800, 15))
+        assertEquals(MemoryHealth.NORMAL, MemoryHealthPolicy.classify(800, 20))
+        assertEquals(MemoryHealth.ELEVATED, MemoryHealthPolicy.classify(2400, 20))
+        assertEquals(MemoryHealth.HIGH, MemoryHealthPolicy.classify(3700, 20))
+        assertEquals(MemoryHealth.ELEVATED, MemoryHealthPolicy.classify(800, 10))
+        assertEquals(MemoryHealth.HIGH, MemoryHealthPolicy.classify(800, 40))
+        assertEquals(MemoryHealth.NORMAL, MemoryHealthPolicy.classify(800))
     }
 }

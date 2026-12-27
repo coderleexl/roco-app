@@ -29,14 +29,18 @@ adb -s <设备序列号> install -r app/build/outputs/apk/debug/app-debug.apk
 
 Debug 构建启用 Gecko 远程调试，可在桌面 Firefox 的 `about:debugging` 连接；Android USB 调试和调试授权必须由用户允许。不要导出原始 HAR、Cookie、控制台日志或带票据的 URL。内置诊断只记录脱敏元数据，不截屏。
 
-不同 CI 运行的临时 debug 签名可能不同；升级若出现签名冲突，**不要直接卸载**，卸载会清空登录状态，先确认是否保留数据。原型不发布 Release，也不使用长期签名密钥。
+不同 CI 运行的临时 debug 签名可能不同；升级若出现签名冲突，**不要直接卸载**，卸载会清空登录状态，先确认是否保留数据。跨电脑更新请使用[同一长期签名的正式构建](android-release.md)。正式包无法直接覆盖早期 Debug 或其他签名的安装。
 
 
 开始修改前阅读[协作约定](../AGENTS.md)、[交接](handoff.md)与[兼容性](compatibility.md)。项目已有的持续授权见交接；保留本地IDE生成配置，提交时显式选文件。
 
 
+## GitHub 正式版构建与发布
+
+使用 [Android build and smoke test](https://github.com/coderleexl/roco-app/actions/workflows/android.yml) 的 main 手动入口。默认只生成签名构建，勾选 publish 才会在同次检查通过后发布。推送含 `[android-release]` 的提交仅请求正式构建。每次公开发布需更新 versionName、递增 versionCode，并准备对应版本说明。详见[正式签名说明](android-release.md)。
+
 ## GitHub 测试版发布
 
-仅用户要求发布时，在main推送提交信息标记`[release]`，并准备`docs/releases/<version>.md`。末尾release任务等待引擎回归、Android构建/lint/单测及全部8项Gecko样例成功，才把同一commit的APK artifact和SHA256发布为GitHub pre-release。`prepare_release.py`核对原artifact校验文件，不重新打包或改变签名；既有Release/tag不覆盖，普通main推送与PR不发布。任务独占contents:write/actions:read，其他任务仍contents:read。`[release]`推送会排队等待当前构建，不取消它；普通推送保留原有取消旧run行为。
+仅用户要求发布时，在main推送提交信息标记`[release]`，并准备`docs/releases/<version>.md`。末尾release任务等待引擎回归、Android构建/lint/单测及全部8项Gecko样例成功，才把同一commit的APK artifact和SHA256发布为GitHub pre-release。`prepare_release.py`核对原artifact校验文件，不重新打包或改变签名；既有Release/tag不覆盖，普通main推送与PR不发布。仅发布任务需要写入 Release 的权限。`[release]`推送会排队等待当前构建，不取消它；普通推送保留原有取消旧run行为。
 
 GitHub测试包与本地调试包可能不是同一签名；真机保留数据升级用本地原签名重建，不卸载/清数据。此流程是用户授权的GitHub测试发布，不涉及应用商店。

@@ -13,6 +13,8 @@
   let lastSignals;
   let viewRequested = false, viewActive = false, viewFailed = false;
   let desiredAudio = null;
+  let desiredQuality = null;
+  let callbackGeneration = 0;
   let diagnosticsEnabled = true;
   const view = createTimeCasketGameView(window);
   function reportView(active) {
@@ -104,18 +106,20 @@
         const target = new URL(message.url);
         if (target.protocol === 'https:' && target.hostname === 'ssl.ptlogin2.qq.com' &&
             target.pathname === '/jump' && !target.username && !target.password && (!target.port || target.port === '443')) {
+          const generation = ++callbackGeneration;
           const applyCallback = (href, attemptsLeft) => {
+            if (generation !== callbackGeneration) return;
             const frame = document.getElementById?.('mainiframe');
             const initialSrc = frame?.getAttribute?.('src');
-            if (frame && frame.tagName === 'IFRAME' && (initialSrc || attemptsLeft <= 0 || typeof window.setTimeout !== 'function')) {
+            if (frame?.tagName === 'IFRAME' && initialSrc?.trim()) {
               frame.src = href;
               return;
             }
             if (attemptsLeft > 0 && typeof window.setTimeout === 'function') {
-              window.setTimeout(() => applyCallback(href, attemptsLeft - 1), 80);
-            }
+              window.setTimeout(() => applyCallback(href, attemptsLeft - 1), 100);
+            } else send({kind: 'qq-frame-unavailable'});
           };
-          applyCallback(target.href, 25);
+          applyCallback(target.href, 100);
         }
       } catch (_) {}
       return;
@@ -134,6 +138,7 @@
     }
     if (message?.kind === 'perf' && gameOrigin) {
       const quality = ['low', 'medium', 'high'].includes(message.quality) ? message.quality : '';
+      if (quality) desiredQuality = quality;
       const dprCap = [0, 1, 1.25, 1.5].includes(message.dprCap) ? message.dprCap : -1;
       const diag = typeof message.diagnostics === 'boolean' ? message.diagnostics : undefined;
       if (diag !== undefined) diagnosticsEnabled = diag;
@@ -154,15 +159,20 @@
     if (!api) { send({kind: 'reload-unavailable'}); publish(); return; }
     busy = true;
     try {
-      // Ruffle retains its own current config internally. Do not copy parameters,
-      // serialize authentication URLs, reload the document or navigate its parent.
+      // Ruffle 0.7.1 reloads with loadedConfig as the final override, including
+      // the previous quality. Change only that scalar on the validated main movie.
+      if (desiredQuality) {
+        const loaded = api.loadedConfig;
+        if (loaded.quality !== desiredQuality) loaded.quality = desiredQuality;
+      }
       Promise.resolve(api.reload()).then(() => {
         busy = false; send({kind: 'reloaded'}); publish();
       }, () => { busy = false; send({kind: 'reload-failed'}); publish(); });
     } catch (_) { busy = false; send({kind: 'reload-failed'}); }
   });
   const timer = window.setInterval(publish, 500);
-  port.onDisconnect.addListener(() => { window.clearInterval(timer); view.exit(); });
-  window.addEventListener('pagehide', () => { window.clearInterval(timer); view.exit(); port.disconnect(); }, {once: true});
+  function stop() { callbackGeneration++; window.clearInterval(timer); view.exit(); }
+  port.onDisconnect.addListener(stop);
+  window.addEventListener('pagehide', () => { stop(); port.disconnect(); }, {once: true});
   publish();
 })();

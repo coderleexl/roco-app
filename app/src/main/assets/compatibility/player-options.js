@@ -56,10 +56,10 @@
       const storedQuality = parseQuality(readStorage('__tc_quality'));
       const storedDprCap = parseDprCap(readStorage('__tc_dpr_cap'));
       const storedDiag = readStorage('__tc_diag');
-      const dprCap = storedDprCap !== null ? storedDprCap : 1.5;
-      const diagnostics = storedDiag === '0' ? false : true;
+      const dprCap = storedDprCap ?? 1;
+      const diagnostics = storedDiag === '1';
       if (config.quality === undefined) {
-        config.quality = storedQuality || 'medium';
+        config.quality = storedQuality || 'low';
       }
       const perf = { quality: storedQuality || config.quality, dprCap, diagnostics };
       window.__timeCasketPerf = perf;
@@ -81,9 +81,10 @@
           writeStorage('__tc_dpr_cap', String(cap));
           applyDprCap(cap);
         }
-        if (typeof nextDiag === 'boolean') {
+        if (typeof nextDiag === 'boolean' && perf.diagnostics !== nextDiag) {
           perf.diagnostics = nextDiag;
           writeStorage('__tc_diag', nextDiag ? '1' : '0');
+          try { window.__timeCasketSyncTrace?.(); } catch (_) {}
         }
       };
     }

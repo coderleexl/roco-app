@@ -27,7 +27,7 @@ enum class RenderQuality(val wire: String, val label: String) {
 
     companion object {
         fun fromWire(value: String?): RenderQuality =
-            entries.firstOrNull { it.wire == value } ?: MEDIUM
+            entries.firstOrNull { it.wire == value } ?: LOW
     }
 }
 
@@ -38,7 +38,7 @@ enum class DprCap(val wire: Double, val label: String) {
 
     companion object {
         fun fromWire(value: Double): DprCap =
-            entries.firstOrNull { kotlin.math.abs(it.wire - value) < 0.01 } ?: X1_5
+            entries.firstOrNull { kotlin.math.abs(it.wire - value) < 0.01 } ?: X1_0
     }
 }
 
@@ -57,8 +57,8 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val muted: Boolean = false,
     val volume: Float = 1.0f,
-    val quality: RenderQuality = RenderQuality.MEDIUM,
-    val dprCap: DprCap = DprCap.X1_5,
+    val quality: RenderQuality = RenderQuality.LOW,
+    val dprCap: DprCap = DprCap.X1_0,
     val mouseSensitivity: Float = 1.35f,
     val qqMobileAuth: Boolean = true,
     val diagnosticsEnabled: Boolean = BuildConfig.DEBUG,
@@ -119,7 +119,7 @@ class AppPreferences(context: Context) {
         val handleSide = runCatching {
             HandleSide.valueOf(prefs.getString("handle_side", HandleSide.RIGHT.name) ?: HandleSide.RIGHT.name)
         }.getOrDefault(HandleSide.RIGHT)
-        val dprRaw = prefs.getString("dpr_cap", DprCap.X1_5.wire.toString())?.toDoubleOrNull() ?: DprCap.X1_5.wire
+        val dprRaw = prefs.getString("dpr_cap", null)?.toDoubleOrNull() ?: DprCap.X1_0.wire
         return AppSettings(
             autoGameMode = prefs.getBoolean("auto_game_mode", true),
             controlMode = controlMode,
@@ -131,7 +131,7 @@ class AppPreferences(context: Context) {
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             muted = prefs.getBoolean("muted", false),
             volume = prefs.getFloat("volume", 1.0f).coerceIn(0f, 1f),
-            quality = RenderQuality.fromWire(prefs.getString("quality", RenderQuality.MEDIUM.wire)),
+            quality = RenderQuality.fromWire(prefs.getString("quality", null)),
             dprCap = DprCap.fromWire(dprRaw),
             mouseSensitivity = prefs.getFloat("mouse_sensitivity", 1.35f).coerceIn(0.6f, 2.5f),
             qqMobileAuth = prefs.getBoolean("qq_mobile_auth", true),

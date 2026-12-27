@@ -1,24 +1,28 @@
 name: Android signed Release APK
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android-release.yml', 'tools/sign_android_release.py']
-  workflow_dispatch:
+  # android.yml owns dispatch and the engine/build/smoke dependencies.
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_RELEASE_SIGNING_JSON:
+        required: false
 permissions:
   contents: read
 defaults:
   run:
     shell: bash
-concurrency:
-  group: android-signed-release
-  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
-      signed: ${{ steps.signing.outputs.available }}
+      signed: ${{ steps.sign.outcome == 'success' }}
       version: ${{ steps.meta.outputs.version }}
+      checksum: ${{ steps.verify.outputs.checksum }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -30,27 +34,13 @@ jobs:
           import os, re
           from pathlib import Path
           text = Path('app/build.gradle.kts').read_text(encoding='utf-8')
-          m = re.search(r'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"', text)
-          assert m, 'versionName not found in app/build.gradle.kts'
+          version, = re.findall(r'^\s*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"\s*$', text, re.M)
+          code, = re.findall(r'^\s*versionCode = ([0-9]+)\s*$', text, re.M)
+          if not Path(f'docs/releases/{version}.md').is_file():
+              raise SystemExit('Missing version-specific Android release notes')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write('version=' + m.group(1) + '\n')
-          print('Android version:', m.group(1))
-          PY
-      - name: Detect whether long-term signing is configured
-        id: signing
-        env:
-          ANDROID_RELEASE_SIGNING_JSON: ${{ secrets.ANDROID_RELEASE_SIGNING_JSON }}
-        run: |
-          python3 - <<'PY'
-          import os,json
-          raw=os.environ.get('ANDROID_RELEASE_SIGNING_JSON')
-          available=bool(raw)
-          if available:
-              item=json.loads(raw)
-              assert all(isinstance(item.get(k),str) and item[k] for k in ['keystore_base64','alias','store_password','key_password']), 'Signing secret has missing fields'
-          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
-              out.write('available=' + str(available).lower() + '\n')
-          print('Persistent signing configured' if available else 'Signing secret not configured: build an explicitly unsigned Release artifact; signed publication will be skipped')
+              out.write(f'version={version}\ncode={code}\n')
+          print('Android version:', version, code)
           PY
       - uses: actions/setup-java@v5
         with:
@@ -59,23 +49,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Restore and verify the pinned patched engine
-        run: |
-          python3 ios/scripts/prepare_resources.py
-          cp .cache/ios-verified-runtime.xpi .cache/ruffle-patched.xpi
+      - name: Download the engine checked by this run
+        uses: actions/download-artifact@v4
+        with:
+          name: ruffle-engine-${{ github.sha }}
+          path: .cache
       - name: Install SDK packages
         run: JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.2' 'build-tools;36.0.0'
-      - name: Regression tests
-        run: |
-          node --test tools/diagnostics.test.cjs tools/compatibility.test.cjs tools/player-options.test.cjs tools/engine-signals.test.cjs tools/audio-unlock.test.cjs tools/socket-config.test.cjs tools/game-control.test.cjs tools/game-view.test.cjs tools/game-http.test.cjs tools/audio-probe.test.cjs tools/qq-auth.test.cjs
-          python3 -m unittest discover -s tools -p test_ruffle_archive.py -v
       - name: Build checked Release APK
-        run: ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
+        # testDebugUnitTest is required by the caller. This project has no Release unit-test task.
+        run: ./gradlew --no-daemon lintRelease assembleRelease
+      - name: Check availability of the persistent signing identity
+        id: signing
+        env:
+          AVAILABLE: ${{ secrets.ANDROID_RELEASE_SIGNING_JSON != '' }}
+        run: echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
       - name: Sign using the persistent release identity
+        id: sign
         if: steps.signing.outputs.available == 'true'
         env:
           ANDROID_RELEASE_SIGNING_JSON: ${{ secrets.ANDROID_RELEASE_SIGNING_JSON }}
@@ -84,41 +75,65 @@ jobs:
             --tools "$ANDROID_HOME/build-tools/36.0.0" \
             --input app/build/outputs/apk/release/app-release-unsigned.apk \
             --output "release-assets/time-casket-${{ steps.meta.outputs.version }}-release.apk" \
-            --expected-cert e93924f77e71d2703b86d3c9ed4f6a0b89db0d09f059abf9c586facced80c40c
+            --expected-cert 8fd116fcc9ac99ad4a5c53e3126e11332c8ef8be2672c7b2b8f1e912c0fd00e4
       - name: Prepare explicitly unsigned APK when signing is not configured
         if: steps.signing.outputs.available != 'true'
         run: |
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/time-casket-${{ steps.meta.outputs.version }}-release-unsigned.apk"
           printf '%s\n' 'This APK was compiled by GitHub Actions but is UNSIGNED and cannot be installed before signing. Configure ANDROID_RELEASE_SIGNING_JSON to sign and publish.' > release-assets/UNSIGNED.txt
+          echo "::warning::Signing is not configured. Only an unsigned artifact will be uploaded. No release will be published."
+          cat release-assets/UNSIGNED.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Verify packaged resources and Release flags
+        id: verify
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          CODE: ${{ steps.meta.outputs.code }}
+          SIGNED: ${{ steps.sign.outcome == 'success' }}
         run: |
-          apk=$(find release-assets -maxdepth 1 -name '*.apk' -print -quit)
+          apk="release-assets/time-casket-$VERSION-release"
+          if [[ "$SIGNED" != true ]]; then apk+="-unsigned"; fi
+          apk+=".apk"
           python3 tools/verify_ruffle_apk.py "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > release-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
           python3 - <<'PY'
           from pathlib import Path
-          import hashlib
-          assert 'application-debuggable' not in Path('release-badging.txt').read_text()
+          import os, re
+          badging = Path('release-badging.txt').read_text()
+          package = re.search(r'^package: (.+)$', badging, re.M).group(1)
+          fields = dict(re.findall(r"(\w+)='([^']*)'", package))
+          assert fields['name'] == 'io.github.coderleexl.rocoapp'
+          assert fields['versionName'] == os.environ['VERSION']
+          assert fields['versionCode'] == os.environ['CODE']
+          assert re.search(r"^native-code:\s+'arm64-v8a'\s*$", badging, re.M)
+          assert 'application-debuggable' not in badging
           source=next(Path('app/build/generated/source/buildConfig/release').rglob('BuildConfig.java')).read_text()
           assert 'DEBUG = false' in source
-          apk=next(Path('release-assets').glob('*.apk'))
-          with apk.open('rb') as stream:
-              digest=hashlib.file_digest(stream,'sha256').hexdigest()
-          Path('release-assets/SHA256SUMS.txt').write_text(digest+'  '+apk.name+'\n')
-          for old in Path('release-assets').glob('*.apk.sha256'): old.unlink()
           PY
           cp docs/android-release.md release-assets/README-android.md
+          cd release-assets
+          sha256sum "${apk##*/}" | tee SHA256SUMS.txt
+          echo "checksum=$(cut -d' ' -f1 SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: time-casket-android-release
-          path: release-assets/
+          path: |
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt
+            release-assets/README-android.md
+            release-assets/UNSIGNED.txt
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.publish && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: android-signed-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -132,12 +147,24 @@ jobs:
       - name: Publish checked signed Release APK
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
         run: |
-          tag="android-v${{ needs.build.outputs.version }}-release.1"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo 'Existing release will not be overwritten.'
+          tag="android-v$VERSION"
+          apk="time-casket-$VERSION-release.apk"
+          (
+            cd release-assets
+            printf '%s  %s\n' "$CHECKSUM" "$apk" | cmp - SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+          # Treat API failures as failures, never as proof that a tag is unused.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > release-tags.txt
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref' > git-tags.txt
+          if grep -Fxq "$tag" release-tags.txt || grep -Fxq "refs/tags/$tag" git-tags.txt; then
+            echo "Refusing to overwrite release or tag $tag."
             exit 1
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
-            --title "时光匣 Android ${{ needs.build.outputs.version }}（Release，新长期签名）" \
-            --notes-file docs/android-release-notes.md release-assets/*
+          gh release create "$tag" --target "$GITHUB_SHA" \
+            --title "时光匣 Android $VERSION" \
+            --notes-file "docs/releases/$VERSION.md" \
+            "release-assets/$apk" release-assets/SHA256SUMS.txt release-assets/README-android.md

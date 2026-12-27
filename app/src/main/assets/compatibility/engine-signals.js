@@ -39,29 +39,44 @@
       return socket;
     }
   });
-  // Observe only fixed bootstrap milestones. Keep warn logging: full movie traces
-  // may contain login parameters and must never be copied into diagnostics.
-  window.document?.addEventListener('loadedmetadata', event => {
+  // Ruffle converts each trace to a JS string before calling the observer.
+  // Unset the observer when disabled to avoid even crossing the Wasm boundary.
+  function observeTrace(message) {
+    if (window.__timeCasketPerf?.diagnostics === false || typeof message !== 'string') return;
+    bump('traceMessages');
+    const text = message.slice(0, 2000);
+    classifyIO(text);
+    if (text === '[AngelAppInstall] 程序相关的配置文件加载完毕!!') bump('configsLoaded');
+    if (text === 'LoginPlugin Debug version initialize!!') bump('loginInitialized');
+    if (/^(?:推荐请求:|列表请求:)/.test(text)) bump('directoryRequests');
+    if (/Error #\d{1,5}\b|ReferenceError|TypeError|VerifyError/.test(text)) bump('traceErrors');
+  }
+  const players = 'ruffle-object,ruffle-embed,ruffle-player';
+  // Each load gets a fresh config, even when reusing the same DOM element.
+  // Weak keys prevent old movies and their parameters from being kept alive.
+  const observed = new WeakSet();
+  function syncTrace(player, fromMetadata = false) {
     try {
-      const player = event.target;
-      if (!player?.matches?.('ruffle-object,ruffle-embed,ruffle-player')) return;
+      if (!player?.matches?.(players)) return;
       const api = player.ruffle?.();
-      const movie = new URL(api?.loadedConfig?.url, window.document.baseURI);
-      if (movie.origin !== 'https://res.17roco.qq.com' || movie.pathname !== '/main.swf') return;
-      api.traceObserver = message => {
-        if (window.__timeCasketPerf?.diagnostics === false) return;
-        if (typeof message !== 'string') return;
-        bump('traceMessages');
-        const text = message.slice(0, 2000);
-        classifyIO(text);
-        if (text === '[AngelAppInstall] 程序相关的配置文件加载完毕!!') bump('configsLoaded');
-        if (text === 'LoginPlugin Debug version initialize!!') bump('loginInitialized');
-        if (/^(?:推荐请求:|列表请求:)/.test(text)) bump('directoryRequests');
-        if (/Error #\d{1,5}\b|ReferenceError|TypeError|VerifyError/.test(text)) bump('traceErrors');
-      };
-      bump('traceAttached');
+      if (!fromMetadata && api?.readyState !== 2) return;
+      const config = api?.loadedConfig;
+      const enabled = window.__timeCasketPerf?.diagnostics !== false;
+      if (!config || observed.has(config) === enabled) return;
+      const movie = new URL(config.url, window.document.baseURI);
+      if (movie.origin !== 'https://res.17roco.qq.com' || movie.pathname !== '/main.swf' ||
+          movie.username || movie.password) return;
+      api.traceObserver = enabled ? observeTrace : undefined;
+      if (enabled) {
+        observed.add(config);
+        bump('traceAttached');
+      } else observed.delete(config);
     } catch (_) { /* No raw trace or error is retained. */ }
-  }, true);
+  }
+  window.document?.addEventListener('loadedmetadata', event => syncTrace(event.target, true), true);
+  window.__timeCasketSyncTrace = () => {
+    for (const player of window.document.querySelectorAll(players)) syncTrace(player);
+  };
   for (const level of ['log', 'warn', 'error']) {
     const original = window.console?.[level];
     if (typeof original !== 'function') continue;

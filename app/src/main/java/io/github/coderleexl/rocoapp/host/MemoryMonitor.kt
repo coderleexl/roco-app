@@ -17,8 +17,7 @@ class MemoryMonitor(
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var running = false
-    @Volatile private var lastTrimLevel = 0
-    @Volatile private var lastPssMb = 0
+    private var lastPssMb = 0
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -41,9 +40,10 @@ class MemoryMonitor(
     }
 
     fun onTrimMemory(level: Int) {
-        lastTrimLevel = level
+        // Treat a pressure callback as a warning until the next sample, not a latch.
+        if (MemoryHealthPolicy.classify(0, level) == MemoryHealth.NORMAL) return
         val health = MemoryHealthPolicy.classify(lastPssMb, level)
-        mainHandler.post { onUpdate(lastPssMb, health) }
+        onUpdate(lastPssMb, health)
     }
 
     fun sampleNow() {
@@ -51,10 +51,12 @@ class MemoryMonitor(
         executor.execute {
             val pssKb = runCatching { Debug.getPss() }.getOrDefault(0L)
             val pssMb = (pssKb / 1024L).toInt().coerceAtLeast(0)
-            lastPssMb = pssMb
-            val health = MemoryHealthPolicy.classify(pssMb, lastTrimLevel)
-            if (health == MemoryHealth.NORMAL) lastTrimLevel = 0
-            mainHandler.post { onUpdate(pssMb, health) }
+            mainHandler.post {
+                if (running) {
+                    lastPssMb = pssMb
+                    onUpdate(pssMb, MemoryHealthPolicy.classify(pssMb))
+                }
+            }
         }
     }
 

@@ -27,6 +27,51 @@ test('refresh invokes only ready main Ruffle API without exporting parameters or
   assert(!JSON.stringify(env.sent).includes('url'));
   env.events.pagehide();assert.equal(env.closed,1);assert.equal(env.cleared,1);
 });
+test('manual reload gives Ruffle the last validated quality even if it arrived before main was ready',async()=>{
+  const env=install({ready:0});
+  env.api.config={quality:'medium'};
+  const loaded=env.api.loadedConfig;
+  loaded.quality='high';
+  loaded.preferredRenderer='wgpu-webgl';
+  env.request({kind:'perf',quality:'low',dprCap:1,diagnostics:false});
+  env.api.readyState=2;
+  env.tick();
+  env.request({kind:'perf',quality:'invalid'});
+  assert.equal(env.calls,0);
+  assert.equal(loaded.quality,'high');
+  const applied=[];
+  const reload=env.api.reload;
+  env.api.reload=(...args)=>{
+    // Ruffle 0.7.1 reload calls load(loadedConfig), whose options take priority.
+    applied.push({...env.api.config,...env.api.loadedConfig}.quality);
+    return reload(...args);
+  };
+  env.request();await Promise.resolve();
+  assert.deepEqual(applied,['low']);
+  assert.equal(env.api.loadedConfig,loaded);
+  assert.equal(loaded.preferredRenderer,'wgpu-webgl');
+  env.request({kind:'perf',quality:'high'});
+  env.request();await Promise.resolve();
+  assert.deepEqual(applied,['low','high']);
+  assert.equal(env.calls,2);
+  assert(!JSON.stringify(env.sent).includes('parameters'));
+});
+test('reload keeps the movie quality without a valid preference and fails safely for immutable options',async()=>{
+  const env=install();
+  env.api.loadedConfig.quality='high';
+  env.request({kind:'perf',quality:'unknown'});
+  env.request();await Promise.resolve();
+  assert.equal(env.api.loadedConfig.quality,'high');
+  Object.freeze(env.api.loadedConfig);
+  env.request({kind:'perf',quality:'low'});
+  env.request();await Promise.resolve();
+  assert.equal(env.calls,1);
+  assert.equal(env.sent.at(-1).kind,'reload-failed');
+  env.request({kind:'perf',quality:'high'});
+  env.request();await Promise.resolve();
+  assert.equal(env.calls,2);
+  assert.equal(env.sent.at(-1).kind,'reloaded');
+});
 test('native phase telemetry sends validated counters once and never arbitrary fields',()=>{
   const env=install();env.window.__timeCasketEngineSignals={traceAttached:1,configsLoaded:2,loginInitialized:'SECRET',directoryRequests:1001,traceErrors:0,ioErrors:2,httpErrors:1,missingSocketProxy:0,
     scriptErrors:3,unsupportedFeatures:4,nullObjectErrors:1,undefinedAccessErrors:2,streamErrors:-1,fontWarnings:'SECRET',bitmapDrawErrors:1,cookie:'SECRET'};
@@ -124,4 +169,21 @@ test('qq-callback updates only homepage mainiframe and accepts only exact ssl.pt
   coldFrame.src='//17roco.qq.com/default.html?1';
   timers.shift()();
   assert.equal(coldFrame.src,'https://ssl.ptlogin2.qq.com/jump?code=cold');
+});
+
+test('cold QQ return waits for the frame, expires without navigation and cancels when leaving',()=>{
+  for (const stop of ['timeout','disconnect','pagehide']) {
+    const timers=[];
+    const frame={tagName:'IFRAME',src:'',getAttribute(){return this.src;}};
+    const env=install({origin:'https://17roco.qq.com',mainiframe:frame,setTimeoutFn:fn=>timers.push(fn)});
+    env.request({kind:'qq-callback',url:'https://ssl.ptlogin2.qq.com/jump?code=SECRET'});
+    if (stop==='disconnect') env.disconnect();
+    if (stop==='pagehide') env.events.pagehide();
+    if (stop!=='timeout') frame.src='/default.html';
+    for (let i=0;timers.length && i<110;i++) timers.shift()();
+    assert.equal(timers.length,0);
+    assert.equal(frame.src,stop==='timeout'?'':'/default.html');
+    assert.equal(env.sent.filter(m=>m.kind==='qq-frame-unavailable').length,stop==='timeout'?1:0);
+    assert(!JSON.stringify(env.sent).includes('SECRET'));
+  }
 });

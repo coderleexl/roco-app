@@ -59,6 +59,7 @@ test('non-game origins are untouched and script declaration covers the signal co
   for(const url of ['https://17roco.qq.com/','https://evil.example/','http://web2.17roco.qq.com/','https://web2.17roco.qq.com:8443/','https://user:pass@web2.17roco.qq.com/']) {
     const {window}=install(url);
     assert.equal(window.__timeCasketEngineSignals,undefined,url);
+    assert.equal(window.__timeCasketSyncTrace,undefined,url);
   }
   const manifest=require('../app/src/main/assets/compatibility/manifest.json');
   assert(manifest.content_scripts.some(script=>script.world==='MAIN'&&script.js.includes('engine-signals.js')));
@@ -97,15 +98,70 @@ test('fixed script error and missing-font categories are observed in both traces
   assert(!JSON.stringify(state).includes('SECRET'));
 });
 
-test('disabled diagnostics flag bypasses trace and console classification overhead',()=>{
-  const {window,events}=install('https://web2.17roco.qq.com/game');
+test('disabled diagnostics never install a Wasm trace callback and still forward console calls',()=>{
+  const {window,events,calls}=install('https://web2.17roco.qq.com/game');
   window.__timeCasketPerf={diagnostics:false};
-  const api={loadedConfig:{url:'https://res.17roco.qq.com/main.swf'}};
+  let writes=0;
+  const api={loadedConfig:{url:'https://res.17roco.qq.com/main.swf'},set traceObserver(value){writes++;}};
   events.loadedmetadata({target:{matches:()=>true,ruffle:()=>api}});
-  api.traceObserver('IOErrorEvent https://res.17roco.qq.com/a.swf');
+  assert.equal(writes,0);
   window.console.error('AVM2 error Error #2032');
   const state=window.__timeCasketEngineSignals;
+  assert.equal(calls.length,1);
+  assert.equal(state.traceAttached,0);
   assert.equal(state.traceMessages,0);
   assert.equal(state.ioErrors,0);
   assert.equal(state.scriptErrors,0);
+});
+
+test('runtime trace toggles follow the ready main movie across reloads without duplicate observers',()=>{
+  const {window,events}=install('https://web2.17roco.qq.com/game');
+  window.__timeCasketPerf={diagnostics:false};
+  const writes=[];
+  const movie='https://res.17roco.qq.com/main.swf';
+  let config={url:movie}, ready=2;
+  // The real ruffle() can return a fresh wrapper. loadedConfig changes only on a new load.
+  const player={matches:()=>true,ruffle:()=>({
+    readyState:ready,loadedConfig:config,set traceObserver(value){writes.push(value);}
+  })};
+  let otherWrites=0;
+  const other={matches:()=>true,ruffle:()=>({
+    readyState:2,loadedConfig:{url:'https://res.17roco.qq.com/preloader.swf'},
+    set traceObserver(value){otherWrites++;}
+  })};
+  window.document.querySelectorAll=()=>[other,player];
+  const toggle=enabled=>{
+    window.__timeCasketPerf.diagnostics=enabled;
+    window.__timeCasketSyncTrace();
+  };
+  events.loadedmetadata({target:player});
+  toggle(false);
+  assert.equal(writes.length,0);
+  toggle(true);
+  toggle(true);
+  events.loadedmetadata({target:player});
+  assert.equal(writes.length,1);
+  writes[0]('Error #2032 SECRET');
+  toggle(false);
+  toggle(false);
+  assert.equal(writes.length,2);
+  assert.equal(writes[1],undefined);
+  writes[0]('Error #2032 SECRET'); // A late callback must not classify anything.
+  toggle(true);
+  assert.equal(writes.length,3);
+  ready=0;
+  config={url:movie};
+  toggle(true);
+  assert.equal(writes.length,3);
+  ready=2;
+  events.loadedmetadata({target:player});
+  assert.equal(writes.length,4);
+  writes[3]('IOError SECRET');
+  const state=window.__timeCasketEngineSignals;
+  assert.equal(otherWrites,0);
+  assert.equal(state.traceAttached,3);
+  assert.equal(state.traceMessages,2);
+  assert.equal(state.ioErrors,1);
+  assert.equal(state.streamErrors,1);
+  assert(!JSON.stringify(state).includes('SECRET'));
 });

@@ -16,6 +16,7 @@
   // otherwise keep Desktop UA so login cleanly falls back to QR code / password.
   let enabled = false;
   let scriptRegistration = null;
+  let scriptUpdates = Promise.resolve();
 
   function isQqAuthRequest(rawUrl) {
     try {
@@ -42,30 +43,30 @@
     return { requestHeaders: headers };
   }
 
-  async function syncContentScript(nextEnabled) {
+  async function syncContentScript() {
     if (!root.browser?.contentScripts?.register) return;
-    if (nextEnabled && !scriptRegistration) {
-      try {
-        const source = await (await fetch(root.browser.runtime.getURL('qq-auth-mobile.js'))).text();
-        scriptRegistration = await root.browser.contentScripts.register({
-          matches: QQ_AUTH_PATTERNS,
-          allFrames: true,
-          runAt: 'document_start',
-          world: 'MAIN',
-          js: [{ code: source + '\ninstallTimeCasketQqMobileNavigator(window);' }]
-        });
-      } catch (_) {}
-    } else if (!nextEnabled && scriptRegistration) {
-      const reg = scriptRegistration;
+    if (enabled && !scriptRegistration) {
+      const source = await (await fetch(root.browser.runtime.getURL('qq-auth-mobile.js'))).text();
+      if (!enabled) return;
+      scriptRegistration = await root.browser.contentScripts.register({
+        matches: QQ_AUTH_PATTERNS,
+        allFrames: true,
+        runAt: 'document_start',
+        world: 'MAIN',
+        js: [{ code: source + '\ninstallTimeCasketQqMobileNavigator(window);' }]
+      });
+    } else if (!enabled && scriptRegistration) {
+      await scriptRegistration.unregister();
       scriptRegistration = null;
-      try { await reg.unregister(); } catch (_) {}
     }
   }
 
   function applyEnabled(nextEnabled) {
     if (typeof nextEnabled !== 'boolean') return;
     enabled = nextEnabled;
-    syncContentScript(enabled);
+    // Native can push the same state on connect and in response to 'status'.
+    // Serialize script changes and read the latest state after any pending registration.
+    scriptUpdates = scriptUpdates.then(syncContentScript).catch(() => {});
   }
 
   if (typeof module === 'object' && module.exports) {

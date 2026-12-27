@@ -238,7 +238,7 @@ fun ControlCenterDrawer(
                                     .clip(CircleShape)
                                     .background(dotColor)
                             )
-                            val memText = if (hostState.memoryPssMb > 0) "内存 ${hostState.memoryPssMb}MB" else "运行正常"
+                            val memText = if (hostState.memoryPssMb > 0) "主进程 ${hostState.memoryPssMb} MiB" else "采样中"
                             val stateText = if (hostState.isGameReady) "游戏就绪" else "网页浏览中"
                             Text(
                                 text = "$stateText · $memText",

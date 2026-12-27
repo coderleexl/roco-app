@@ -1,5 +1,13 @@
 # Architecture
 
+## 0.2.0（code 37）性能设置与观测
+
+Android 使用 GeckoView 和打包的 Ruffle Web 引擎。兼容扩展版本升至 1.6.0。GeckoView 158 的 `ensureBuiltIn` 会比较版本号，更新脚本、权限或清单时需同步递增版本。Ruffle 的引擎和游戏桥不变。
+
+未保存偏好时，原生和页面的默认画质均为 low，DPR 上限为 1.0。保存过的偏好继续使用。Ruffle 0.7.1 的 `reload()` 会把上次的 `loadedConfig` 作为优先级最高的参数。用户重载时，隔离脚本只对已就绪的官方主电影写入校验过的画质字段，再调用无参重载，不复制或导出电影参数。仍由 Ruffle 自动选择渲染后端，不强制修改游戏帧率。
+
+关闭诊断时不挂主电影 trace 回调。动态切换按每次加载的配置对象去重并释放回调。主进程 PSS 每 15 秒在后台线程采样，UI_HIDDEN 不触发内存警告，真实压力提示在下次样本重新评估。主进程数据不含网页和 GPU 子进程。
+
 ## 0.1.27：取消图片加载后的旧回调
 
 用户纠正PP现象：战斗里实际有药，**图标变成生命药水**。公共HP/PP PNG均200、60×60且SHA256不同；不是已证实服务器返回同图。公开CombatImage/AImage复用任务，ResVIPChannel复用NormalLoader；其NewLoader使用URLStream及同一ByteArray调用Loader.loadBytes，取消时unload，再把COMPLETE交给当前任务。晚到旧图片可能被当成新任务结果。这是公开实现与本地复现的联系，尚无用户游戏内对应回调证据。

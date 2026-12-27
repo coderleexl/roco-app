@@ -87,6 +87,12 @@ class GeckoGameHost(
     private var currentSettings: AppSettings = app.prefs.state.value
     private var pendingQqCallbackUrl: String? = null
     private var pendingQqCallbackExpiresAt = 0L
+    private val expireCallback = Runnable {
+        if (pendingQqCallbackUrl != null) {
+            pendingQqCallbackUrl = null
+            if (!destroyed && !probeMode) onToastPill("登录页未就绪，请重新登录")
+        }
+    }
     private val effectiveQqMobileAuth get() = currentSettings.qqMobileAuth && _state.value.qqCallbackLinkEnabled
 
     fun setQqCallbackLinkEnabled(enabled: Boolean) {
@@ -98,7 +104,7 @@ class GeckoGameHost(
         val prev = _state.value.memoryHealth
         _state.update { it.copy(memoryPssMb = pssMb, memoryHealth = health) }
         if (health == MemoryHealth.HIGH && prev != MemoryHealth.HIGH && !probeMode) {
-            onToastPill("内存较高 (${pssMb}MB)，可在空闲时点刷新释放")
+            onToastPill("内存压力较高，可在空闲时重载游戏")
         }
     }
 
@@ -165,43 +171,38 @@ class GeckoGameHost(
     fun handleAuthCallbackUri(rawUri: String?): Boolean {
         val jumpUrl = QqAuthPolicy.extractCallbackJumpUrl(rawUri) ?: return false
         app.log.record("qq-auth-callback")
-        if (windows.isEmpty()) {
-            pendingQqCallbackUrl = jumpUrl
-            pendingQqCallbackExpiresAt = SystemClock.uptimeMillis() + 20_000L
-            return true
-        }
+        handler.removeCallbacks(expireCallback)
+        pendingQqCallbackUrl = jumpUrl
+        pendingQqCallbackExpiresAt = SystemClock.elapsedRealtime() + 20_000L
+        handler.postDelayed(expireCallback, 20_000L)
+        if (windows.isEmpty()) return true
         val main = windows.first()
         if (current != main) showWindow(main)
-        if (app.gameFrames.loadQqCallbackInHomeFrame(main, jumpUrl)) {
-            pendingQqCallbackUrl = null
-            app.log.record("qq-auth-callback-delivered")
-            if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
-            return true
-        }
+        flushPendingQqCallback(main)
+        if (pendingQqCallbackUrl == null) return true
         // Never navigate top-level window directly to ssl.ptlogin2.qq.com/jump:
         // web2.17roco.qq.com must remain inside https://17roco.qq.com/'s #mainiframe
         // so socket-config.js and game-http.js can delegate through window.top.
-        pendingQqCallbackUrl = jumpUrl
-        pendingQqCallbackExpiresAt = SystemClock.uptimeMillis() + 20_000L
         val currentTop = sessionUrls[main].orEmpty()
         if (app.ruffleReady && app.compatibilityReady && !currentTop.startsWith("https://17roco.qq.com/")) {
             main.loadUri(MainActivity.HOME)
         }
-        if (!probeMode) onToastPill("QQ 授权成功，正在载入游戏壳…")
+        if (!probeMode) onToastPill("已收到 QQ 回跳，正在载入登录页…")
         return true
     }
 
     private fun flushPendingQqCallback(session: GeckoSession) {
         val pending = pendingQqCallbackUrl ?: return
-        if (SystemClock.uptimeMillis() > pendingQqCallbackExpiresAt) {
-            pendingQqCallbackUrl = null
+        if (SystemClock.elapsedRealtime() >= pendingQqCallbackExpiresAt) {
+            expireCallback.run()
             return
         }
         if (destroyed || windows.isEmpty() || session != windows.first()) return
         if (app.gameFrames.loadQqCallbackInHomeFrame(session, pending)) {
+            handler.removeCallbacks(expireCallback)
             pendingQqCallbackUrl = null
-            app.log.record("qq-auth-callback-delivered")
-            if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
+            app.log.record("qq-auth-callback-posted")
+            if (!probeMode) onToastPill("已收到 QQ 回跳，正在登录…")
         }
     }
 
@@ -476,7 +477,7 @@ class GeckoGameHost(
             appendLine("兼容：${app.compatibilityState}")
             appendLine("诊断扩展：${if (app.diagnosticReady) "已启用" else "未启用（低开销模式）"}")
             appendLine("画质 / 分辨率：${prefs.quality.label} / ${prefs.dprCap.label}")
-            appendLine("内存占用：${if (s.memoryPssMb > 0) "${s.memoryPssMb} MB (${s.memoryHealth.label})" else "采样中"}")
+            appendLine("主进程内存（不含网页和 GPU 子进程）：${if (s.memoryPssMb > 0) "${s.memoryPssMb} MiB" else "采样中"}")
             appendLine("窗口数：${windows.size}")
             if (lastError.isNotEmpty()) appendLine("最近错误：$lastError")
             appendLine()
