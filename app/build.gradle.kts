@@ -24,7 +24,7 @@ android {
         applicationId = "io.github.coderleexl.rocoapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
+        versionCode = 34
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

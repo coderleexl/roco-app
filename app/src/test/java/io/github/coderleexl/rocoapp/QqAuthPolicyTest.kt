@@ -88,4 +88,21 @@ class QqAuthPolicyTest {
         assertFalse(QqAuthPolicy.isMobileAuthHost("https://web2.17roco.qq.com/"))
         assertFalse(QqAuthPolicy.isMobileAuthHost("https://res.17roco.qq.com/main.swf"))
     }
+
+    @Test
+    fun callbackSchemeAttachmentAndStrictJumpExtractionWork() {
+        val raw = "wtloginmqq://ptlogin/qlogin?p=https%3A%2F%2Fssl.ptlogin2.qq.com%2Fjump%3Fa%3D1"
+        val attached = QqAuthPolicy.attachCallbackScheme(raw)
+        assertTrue(attached.endsWith("&schemacallback=timecasket%3A%2F%2F"))
+        assertEquals(attached, QqAuthPolicy.attachCallbackScheme(attached))
+
+        val jump = "https://ssl.ptlogin2.qq.com/jump?clientuin=1&keyindex=9"
+        assertEquals(jump, QqAuthPolicy.extractCallbackJumpUrl(jump))
+        assertEquals(jump, QqAuthPolicy.extractCallbackJumpUrl("timecasket://$jump"))
+        assertEquals(jump, QqAuthPolicy.extractCallbackJumpUrl("timecasket://ssl.ptlogin2.qq.com/jump?clientuin=1&keyindex=9"))
+        assertEquals(jump, QqAuthPolicy.extractCallbackJumpUrl("timecasket://auth?url=https%3A%2F%2Fssl.ptlogin2.qq.com%2Fjump%3Fclientuin%3D1%26keyindex%3D9"))
+        assertEquals(null, QqAuthPolicy.extractCallbackJumpUrl("timecasket://https://evil.example/jump?a=1"))
+        assertEquals(null, QqAuthPolicy.extractCallbackJumpUrl("https://ssl.ptlogin2.qq.com/other?a=1"))
+        assertEquals(null, QqAuthPolicy.extractCallbackJumpUrl("http://ssl.ptlogin2.qq.com/jump?a=1"))
+    }
 }

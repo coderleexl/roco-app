@@ -94,6 +94,9 @@ class MainActivity : ComponentActivity() {
             else -> app.prefs.state.value.autoGameMode
         }
         host.initialize(initialGameMode, intent.getStringExtra("probePath"))
+        if (!probeMode && intent.action == Intent.ACTION_VIEW && intent.dataString != null) {
+            host.handleAuthCallbackUri(intent.dataString)
+        }
 
         lifecycleScope.launch {
             app.prefs.state.collect { settings ->
@@ -161,6 +164,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!probeMode && intent.action == Intent.ACTION_VIEW && intent.dataString != null) {
+            if (host.handleAuthCallbackUri(intent.dataString)) return
+        }
         if (intent.getBooleanExtra(EXTRA_GAME_MODE, false)) setGameMode(true)
     }
 

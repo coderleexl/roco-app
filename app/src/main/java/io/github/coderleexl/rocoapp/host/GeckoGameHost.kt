@@ -155,6 +155,20 @@ class GeckoGameHost(
         current.loadUri(app.probe.baseUrl + path)
     }
 
+    fun handleAuthCallbackUri(rawUri: String?): Boolean {
+        val jumpUrl = QqAuthPolicy.extractCallbackJumpUrl(rawUri) ?: return false
+        app.log.record("qq-auth-callback")
+        if (windows.isEmpty()) return true
+        val main = windows.first()
+        if (current != main) showWindow(main)
+        val routedToIframe = app.gameFrames.loadQqCallbackInHomeFrame(main, jumpUrl)
+        if (!routedToIframe) {
+            main.loadUri(jumpUrl)
+        }
+        if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
+        return true
+    }
+
     override fun loadHome() {
         if (windows.isEmpty()) return
         current.loadUri(MainActivity.HOME)
@@ -717,7 +731,8 @@ class GeckoGameHost(
                 parsed.action = Intent.ACTION_VIEW
                 parsed
             } else {
-                Intent(Intent.ACTION_VIEW, directUri)
+                val targetUri = Uri.parse(QqAuthPolicy.attachCallbackScheme(rawUri))
+                Intent(Intent.ACTION_VIEW, targetUri)
             }
             // Keep Mobile QQ in the same task flow (no NEW_TASK) so confirming returns cleanly.
             baseIntent.flags = baseIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()

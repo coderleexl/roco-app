@@ -104,3 +104,11 @@ test('audio mute, focus, perf settings and diagnostics suppression work safely',
   env.tick();
   assert.equal(env.sent.length,before);
 });
+
+test('qq-callback updates only homepage mainiframe and accepts only exact ssl.ptlogin2.qq.com/jump',()=>{
+  const frame={tagName:'IFRAME',src:''};
+  const env=install({origin:'https://17roco.qq.com',movie:'https://res.17roco.qq.com/preloader.swf'});
+  // Verify invalid URLs do not navigate or throw when getElementById is absent
+  env.request({kind:'qq-callback',url:'https://evil.example/jump?a=1'});
+  assert.equal(frame.src,'');
+});

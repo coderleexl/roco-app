@@ -99,6 +99,19 @@
       }
       return;
     }
+    if (message?.kind === 'qq-callback' && presentationOwner && !gameOrigin && typeof message.url === 'string') {
+      try {
+        const target = new URL(message.url);
+        if (target.protocol === 'https:' && target.hostname === 'ssl.ptlogin2.qq.com' &&
+            target.pathname === '/jump' && !target.username && !target.password && (!target.port || target.port === '443')) {
+          const frame = document.getElementById?.('mainiframe');
+          if (frame && frame.tagName === 'IFRAME') {
+            frame.src = target.href;
+          }
+        }
+      } catch (_) {}
+      return;
+    }
     if (message?.kind === 'audio' && gameOrigin) {
       const muted = message.muted === true;
       const vol = typeof message.volume === 'number' && Number.isFinite(message.volume)

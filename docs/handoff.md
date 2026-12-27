@@ -1,5 +1,14 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 5）：补齐手机 QQ 授权回跳闭环（`timecasket://` + `#mainiframe` 原地登录，code 34）
+
+- **版本**：`0.2.0` / `versionCode 34`。
+- **魅族 21 实机日志证实**：`code 33` 已成功唤起手机 QQ 授权页（`com.tencent.mobileqq/com.tencent.open.agent.AgentActivity`）；确认授权后手 Q 发出 `ACTION_VIEW https://ssl.ptlogin2.qq.com/jump?...`，因无专用回跳协议被默认浏览器 Chrome 截走。
+- **修复**：
+  - `AndroidManifest.xml` 为 `MainActivity` 注册 `timecasket://` 与精确 `https://ssl.ptlogin2.qq.com/jump` 的 `<intent-filter>`。
+  - `QqAuthPolicy.attachCallbackScheme` 为 `wtloginmqq://ptlogin/qlogin?p=...` 附带 `&schemacallback=timecasket%3A%2F%2F`；`extractCallbackJumpUrl` 严格提取并校验官方 `https://ssl.ptlogin2.qq.com/jump` 地址，绝不放行其他域/路径，也不落日志。
+  - 官网公开 `logintarget.html` 收到 `code` 后直接跳往 `web2.17roco.qq.com/fcgi-bin/login3`；为保住顶层 `17roco.qq.com` 以便游戏 Socket/HTTP 桥正常工作，`MainActivity.onNewIntent` → `GeckoGameHost.handleAuthCallbackUri` → `GameFrameController.loadQqCallbackInHomeFrame` → `game-control.js` 将已校验的 `jump` 地址直接写入官网 `#mainiframe.src` 原地完成登录。
+
 ## 2026-12-27（续 4）：重写 GeckoView `onSubframeLoadRequest` 接管子帧 QQ 深链（code 33）
 
 - **版本**：`0.2.0` / `versionCode 33`。

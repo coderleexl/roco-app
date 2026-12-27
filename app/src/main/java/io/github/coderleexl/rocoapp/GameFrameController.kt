@@ -168,6 +168,16 @@ class GameFrameController(private val log: DiagnosticLog) {
         val port = state.frames.entries.lastOrNull { it.value.ready }?.key ?: return
         try { port.postMessage(JSONObject().put("kind", "focus")) } catch (_: Exception) {}
     }
+    fun loadQqCallbackInHomeFrame(session: GeckoSession, jumpUrl: String): Boolean {
+        val state = sessions[session] ?: return false
+        val port = state.frames.keys.firstOrNull { allowsPresentationPage(it.sender.url) } ?: return false
+        return try {
+            port.postMessage(JSONObject().put("kind", "qq-callback").put("url", jumpUrl))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
     fun isGameViewActive(session: GeckoSession) = sessions[session]?.frames?.values?.any { it.gameView } == true
     fun isGameReady(session: GeckoSession) = sessions[session]?.frames?.values?.any { it.ready } == true
     fun reload(session: GeckoSession): Boolean {
