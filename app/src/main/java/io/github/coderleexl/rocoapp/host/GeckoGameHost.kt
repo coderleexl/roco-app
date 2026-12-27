@@ -85,6 +85,8 @@ class GeckoGameHost(
     private var lastError = ""
     private var destroyed = false
     private var currentSettings: AppSettings = app.prefs.state.value
+    private var pendingQqCallbackUrl: String? = null
+    private var pendingQqCallbackExpiresAt = 0L
     private val effectiveQqMobileAuth get() = currentSettings.qqMobileAuth && _state.value.qqCallbackLinkEnabled
 
     fun setQqCallbackLinkEnabled(enabled: Boolean) {
@@ -163,15 +165,44 @@ class GeckoGameHost(
     fun handleAuthCallbackUri(rawUri: String?): Boolean {
         val jumpUrl = QqAuthPolicy.extractCallbackJumpUrl(rawUri) ?: return false
         app.log.record("qq-auth-callback")
-        if (windows.isEmpty()) return true
+        if (windows.isEmpty()) {
+            pendingQqCallbackUrl = jumpUrl
+            pendingQqCallbackExpiresAt = SystemClock.uptimeMillis() + 20_000L
+            return true
+        }
         val main = windows.first()
         if (current != main) showWindow(main)
-        val routedToIframe = app.gameFrames.loadQqCallbackInHomeFrame(main, jumpUrl)
-        if (!routedToIframe) {
-            main.loadUri(jumpUrl)
+        if (app.gameFrames.loadQqCallbackInHomeFrame(main, jumpUrl)) {
+            pendingQqCallbackUrl = null
+            app.log.record("qq-auth-callback-delivered")
+            if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
+            return true
         }
-        if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
+        // Never navigate top-level window directly to ssl.ptlogin2.qq.com/jump:
+        // web2.17roco.qq.com must remain inside https://17roco.qq.com/'s #mainiframe
+        // so socket-config.js and game-http.js can delegate through window.top.
+        pendingQqCallbackUrl = jumpUrl
+        pendingQqCallbackExpiresAt = SystemClock.uptimeMillis() + 20_000L
+        val currentTop = sessionUrls[main].orEmpty()
+        if (app.ruffleReady && app.compatibilityReady && !currentTop.startsWith("https://17roco.qq.com/")) {
+            main.loadUri(MainActivity.HOME)
+        }
+        if (!probeMode) onToastPill("QQ 授权成功，正在载入游戏壳…")
         return true
+    }
+
+    private fun flushPendingQqCallback(session: GeckoSession) {
+        val pending = pendingQqCallbackUrl ?: return
+        if (SystemClock.uptimeMillis() > pendingQqCallbackExpiresAt) {
+            pendingQqCallbackUrl = null
+            return
+        }
+        if (destroyed || windows.isEmpty() || session != windows.first()) return
+        if (app.gameFrames.loadQqCallbackInHomeFrame(session, pending)) {
+            pendingQqCallbackUrl = null
+            app.log.record("qq-auth-callback-delivered")
+            if (!probeMode) onToastPill("QQ 授权成功，正在进入游戏…")
+        }
     }
 
     override fun loadHome() {
@@ -475,6 +506,9 @@ class GeckoGameHost(
                 if (!destroyed && windows.isNotEmpty() && session == current) {
                     _state.update { it.copy(isGameReady = ready, perfReloadHint = if (ready) it.perfReloadHint else false) }
                 }
+            },
+            homeFrameConnected = {
+                flushPendingQqCallback(session)
             }
         ) { message ->
             if (!destroyed && windows.isNotEmpty() && session == current) {
@@ -836,6 +870,7 @@ class GeckoGameHost(
 
     fun onDestroy() {
         destroyed = true
+        pendingQqCallbackUrl = null
         releaseAllKeys()
         memoryMonitor.shutdown()
         handler.removeCallbacksAndMessages(null)

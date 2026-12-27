@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync(require.resolve('../app/src/main/assets/compatibility/game-control.js'),'utf8');
-function install({origin='https://web2.17roco.qq.com',movie='https://res.17roco.qq.com/main.swf',reload=()=>Promise.resolve(),ready=2,viewWorks=true,child=false,path='/'}={}) {
+function install({origin='https://web2.17roco.qq.com',movie='https://res.17roco.qq.com/main.swf',reload=()=>Promise.resolve(),ready=2,viewWorks=true,child=false,path='/',mainiframe=null,setTimeoutFn=null}={}) {
   const sent=[],events={};let receiver,disconnect,interval,cleared=0,closed=0,calls=0,connections=0;
   const config={url:movie};
   Object.defineProperty(config,'parameters',{get(){throw Error('must not read authentication');}});
@@ -11,8 +11,9 @@ function install({origin='https://web2.17roco.qq.com',movie='https://res.17roco.
   const player={wrappedJSObject:{ruffle:()=>api}};
   const port={postMessage:m=>sent.push(m),onMessage:{addListener:f=>receiver=f},onDisconnect:{addListener:f=>disconnect=f},disconnect(){closed++;}};
   const window={location:{origin,pathname:path,reload(){throw Error('document reload forbidden');}},setInterval(f){interval=f;return 7;},clearInterval(id){assert.equal(id,7);cleared++;},addEventListener:(type,f)=>events[type]=f};
+  if (setTimeoutFn) window.setTimeout = setTimeoutFn;
   window.top=child?{}:window;
-  const document={baseURI:origin+'/',querySelectorAll:()=>[player]};
+  const document={baseURI:origin+'/',querySelectorAll:()=>[player],getElementById:id=>id==='mainiframe'?mainiframe:null};
   const browser={runtime:{connectNative(name){assert.equal(name,'time_casket_game_control');connections++;return port;}}};
   let viewCalls=0,exits=0;
   const createTimeCasketGameView=()=>({enterGame:()=>{viewCalls++;return viewWorks&&(origin==='https://17roco.qq.com'||api.readyState===2);},exit:()=>exits++});
@@ -106,9 +107,21 @@ test('audio mute, focus, perf settings and diagnostics suppression work safely',
 });
 
 test('qq-callback updates only homepage mainiframe and accepts only exact ssl.ptlogin2.qq.com/jump',()=>{
-  const frame={tagName:'IFRAME',src:''};
-  const env=install({origin:'https://17roco.qq.com',movie:'https://res.17roco.qq.com/preloader.swf'});
-  // Verify invalid URLs do not navigate or throw when getElementById is absent
+  const frame={tagName:'IFRAME',src:'//17roco.qq.com/login.html',getAttribute(k){return k==='src'?this.src:null;}};
+  const env=install({origin:'https://17roco.qq.com',movie:'https://res.17roco.qq.com/preloader.swf',mainiframe:frame});
   env.request({kind:'qq-callback',url:'https://evil.example/jump?a=1'});
-  assert.equal(frame.src,'');
+  assert.equal(frame.src,'//17roco.qq.com/login.html');
+  env.request({kind:'qq-callback',url:'https://ssl.ptlogin2.qq.com/jump?code=ok'});
+  assert.equal(frame.src,'https://ssl.ptlogin2.qq.com/jump?code=ok');
+
+  // Cold-start homepage: wait until homepage populates initial src before writing callback
+  const timers=[];
+  const coldFrame={tagName:'IFRAME',src:'',getAttribute(k){return k==='src'?this.src:null;}};
+  const coldEnv=install({origin:'https://17roco.qq.com',movie:'https://res.17roco.qq.com/preloader.swf',mainiframe:coldFrame,setTimeoutFn:fn=>timers.push(fn)});
+  coldEnv.request({kind:'qq-callback',url:'https://ssl.ptlogin2.qq.com/jump?code=cold'});
+  assert.equal(coldFrame.src,'');
+  assert.equal(timers.length,1);
+  coldFrame.src='//17roco.qq.com/default.html?1';
+  timers.shift()();
+  assert.equal(coldFrame.src,'https://ssl.ptlogin2.qq.com/jump?code=cold');
 });

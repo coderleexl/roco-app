@@ -104,10 +104,18 @@
         const target = new URL(message.url);
         if (target.protocol === 'https:' && target.hostname === 'ssl.ptlogin2.qq.com' &&
             target.pathname === '/jump' && !target.username && !target.password && (!target.port || target.port === '443')) {
-          const frame = document.getElementById?.('mainiframe');
-          if (frame && frame.tagName === 'IFRAME') {
-            frame.src = target.href;
-          }
+          const applyCallback = (href, attemptsLeft) => {
+            const frame = document.getElementById?.('mainiframe');
+            const initialSrc = frame?.getAttribute?.('src');
+            if (frame && frame.tagName === 'IFRAME' && (initialSrc || attemptsLeft <= 0 || typeof window.setTimeout !== 'function')) {
+              frame.src = href;
+              return;
+            }
+            if (attemptsLeft > 0 && typeof window.setTimeout === 'function') {
+              window.setTimeout(() => applyCallback(href, attemptsLeft - 1), 80);
+            }
+          };
+          applyCallback(target.href, 25);
         }
       } catch (_) {}
       return;

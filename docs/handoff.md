@@ -1,5 +1,17 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 7）：修复手 Q 授权回跳后进游戏报「网络 error」（`singleTask` + 严禁顶层直开 `jump`，code 36）
+
+- **版本**：`0.2.0` / `versionCode 36`。
+- **魅族 21 实机日志实锤根因**：
+  - 手 Q 授权确认并成功跳回时光匣（`ssl.ptlogin2.qq.com` 已开启）时，由于 `MainActivity` 使用 `launchMode="singleTop"` 且任务栈顶当时是手 Q 的 `QuickLoginAuthorityActivity`，Android 在 `Task #2044` 顶部新建了第二个 `MainActivity` 实例（`numActivities=4`），触发 `onCreate()` 而非复用原实例的 `onNewIntent()`。
+  - 新实例尚无已连接的 `17roco.qq.com` 顶层文档，`handleAuthCallbackUri()` 落入兜底 `main.loadUri(jumpUrl)`，导致 `https://web2.17roco.qq.com/fcgi-bin/login3` 作为**顶层窗口**打开（`window === window.top`），破坏了 `socket-config.js` 经由顶层 `https://17roco.qq.com/` 代理 `ws://127.0.0.1` 的条件（以及 `game-http.js` 的 `homeOwner()`），Gecko 拦截 `web2.17roco.qq.com` 的回环 WebSocket，游戏客户端随即提示「网络 error」。
+- **双层根治修复**：
+  - `AndroidManifest.xml` 将 `MainActivity` 改为 `android:launchMode="singleTask"`：手 Q 回跳 `https://ssl.ptlogin2.qq.com/jump` 时自动清掉栈顶的手 Q 授权页，直接通过 `onNewIntent()` 回到已有 `https://17roco.qq.com/` 会话并将回调写入 `#mainiframe`。
+  - `GeckoGameHost` + `GameFrameController` + `game-control.js` 彻底移除 `main.loadUri(jumpUrl)` 顶层兜底：即使在进程被杀重建等极端情况下，也仅将待投递的 `jumpUrl` 暂存内存（20s TTL、绝不落日志），等 `https://17roco.qq.com/` 首页端口就绪且 `#mainiframe` 完成 `getproxy()` 初始挂载后，再原地注入 `#mainiframe.src`，保证游戏永远运行在官网顶层壳内。
+- **本地验证与安装证据**：Node **86/86**、JVM 单元测试、`lintRelease`、`assembleRelease`、`apksigner`、`zipalign -c -P 16 4`、`verify_ruffle_apk.py` 全部通过；本地重签包 `release-assets/time-casket-0.2.0-arm64-local.apk`（`102,972,131` 字节 / **98.20 MB**，SHA256 `dbb8f09e71679e5ce6b79a14ebaaaa87c54570dc2f4aa096b7cd42542015ba48`）已通过无线 ADB 覆盖安装到魅族 21（`versionCode=36`）。
+- **未验证项**：待用户在魅族 21 真机复测：手 Q 一键登录回跳后直接进入游戏、不再报「网络 error」、且正常进入区服/场景。
+
 ## 2026-12-27（续 6）：检测 Android 12+ QQ 回跳链接状态、自动回退扫码与红色悬浮引导（code 35）
 
 - **版本**：`0.2.0` / `versionCode 35`。

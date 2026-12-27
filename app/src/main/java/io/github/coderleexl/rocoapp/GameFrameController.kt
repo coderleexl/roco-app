@@ -14,7 +14,8 @@ class GameFrameController(private val log: DiagnosticLog) {
     private class Session(
         val feedback: (String) -> Unit,
         val presentation: (Boolean) -> Unit,
-        val readyChanged: (Boolean) -> Unit
+        val readyChanged: (Boolean) -> Unit,
+        val homeFrameConnected: () -> Unit
     ) {
         val frames = linkedMapOf<WebExtension.Port, Frame>()
         var gameViewRequested = false
@@ -33,9 +34,10 @@ class GameFrameController(private val log: DiagnosticLog) {
         session: GeckoSession,
         presentation: (Boolean) -> Unit = {},
         readyChanged: (Boolean) -> Unit = {},
+        homeFrameConnected: () -> Unit = {},
         feedback: (String) -> Unit
     ) {
-        sessions[session] = Session(feedback, presentation, readyChanged)
+        sessions[session] = Session(feedback, presentation, readyChanged, homeFrameConnected)
         extension?.let { bind(session, it) }
     }
     private fun bind(session: GeckoSession, extension: WebExtension) {
@@ -106,6 +108,7 @@ class GameFrameController(private val log: DiagnosticLog) {
                 state.audio?.let { postAudio(port, it) }
                 state.perf?.let { postPerf(port, it) }
                 if (state.zoom.scale > 1.001f) postZoom(port, state.zoom)
+                if (allowsPresentationPage(sender.url)) state.homeFrameConnected()
             }
         }, "time_casket_game_control")
     }
