@@ -1,5 +1,17 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 6）：检测 Android 12+ QQ 回跳链接状态、自动回退扫码与红色悬浮引导（code 35）
+
+- **版本**：`0.2.0` / `versionCode 35`。
+- **实机现象**：Android 12+ 默认将未经数字资产验证的 `ssl.ptlogin2.qq.com` 应用链接设为 `Disabled`，手 Q 授权完成后直接跳进系统浏览器，用户无从得知需要开启「默认打开」。
+- **实现**：
+  - 新增 `host/QqLinkVerification.kt`：在 Android 12+ 通过 `DomainVerificationManager` 检测 `ssl.ptlogin2.qq.com` 是否处于 `DOMAIN_STATE_SELECTED` 或 `DOMAIN_STATE_VERIFIED`（Android 11 及以下默认返回 `true`），并提供直达系统 `ACTION_APP_OPEN_BY_DEFAULT_SETTINGS` 的跳转 Intent（不可用时回退应用详情页）。
+  - **自动回退扫码**：`RocoApplication.isEffectiveQqMobileAuthEnabled()` 与 `GeckoGameHost.effectiveQqMobileAuth` 仅在「设置开关开启 **且** 系统已启用 `ssl.ptlogin2.qq.com` 回跳」时才启用手机 QQ 移动 UA 与深链唤起；`qq-auth-ua.js` 默认 `enabled = false`，未开启时 QQ 登录页保持桌面版扫码 / 账密登录，不出现跳进浏览器的断链体验。
+  - **红色悬浮提醒 + 设置内实时状态**：未开启回跳且尚未进入游戏时，顶部悬浮红色毛玻璃提醒胶囊 `未开启 QQ 回跳（已自动切扫码） · 去开启 ›`（可点 `✕` 本次关闭）；设置页「手机 QQ 快捷授权」下方同步展示红/绿实时状态条。
+  - **无感自动切换**：`MainActivity.onResume()` 实时复查 `DomainVerificationManager`；一旦检测到用户刚开启 `ssl.ptlogin2.qq.com`，自动隐藏红条、弹出提示胶囊、同步原生扩展并延迟 250ms 重载登录页切回手机 QQ 一键登录。
+- **本地验证与安装证据**：Node **86/86**、JVM 单元测试、`lintRelease`、`assembleRelease`、`apksigner`、`zipalign -c -P 16 4`、`verify_ruffle_apk.py` 全部通过；本地重签包 `release-assets/time-casket-0.2.0-arm64-local.apk`（`102,972,131` 字节 / **98.20 MB**，SHA256 `e69de4d2aafaa0c2791a2f698236ee57ec6a6489fd564f80c93b39f04dc86373`）已通过无线 ADB 覆盖安装到魅族 21（`versionCode=35`）。
+- **未验证项**：待用户在魅族 21 真机实测：未开启时扫码回退 + 红条展示、点红条跳转 Flyme 默认打开页勾选 `ssl.ptlogin2.qq.com` 返回自动切一键登录、以及手 Q 确认后直接回跳进时光匣完成登录。
+
 ## 2026-12-27（续 5）：补齐手机 QQ 授权回跳闭环（`timecasket://` + `#mainiframe` 原地登录，code 34）
 
 - **版本**：`0.2.0` / `versionCode 34`。

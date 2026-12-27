@@ -12,7 +12,9 @@
   const QQ_AUTH_PATTERNS = Array.from(QQ_AUTH_HOSTS, host => 'https://' + host + '/*');
   const MOBILE_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0';
 
-  let enabled = true;
+  // Default false until native confirms both user setting AND Android link handling are enabled;
+  // otherwise keep Desktop UA so login cleanly falls back to QR code / password.
+  let enabled = false;
   let scriptRegistration = null;
 
   function isQqAuthRequest(rawUrl) {
@@ -90,19 +92,15 @@
         }
       });
       port.onDisconnect.addListener(() => {
-        if (!received && attempt < 15) {
+        if (!received && attempt < 40) {
           setTimeout(() => connectNativeWithRetry(attempt + 1), 150);
         }
       });
       port.postMessage({ kind: 'status' });
     } catch (_) {
-      if (attempt < 15) setTimeout(() => connectNativeWithRetry(attempt + 1), 150);
+      if (attempt < 40) setTimeout(() => connectNativeWithRetry(attempt + 1), 150);
     }
   }
 
-  // Register immediately with default enabled=true so first QQ login frame gets Mobile navigator.userAgent.
-  if (root.browser?.contentScripts?.register) {
-    syncContentScript(enabled);
-  }
   connectNativeWithRetry();
 })(globalThis);

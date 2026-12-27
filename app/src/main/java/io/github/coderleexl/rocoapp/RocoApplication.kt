@@ -1,6 +1,7 @@
 package io.github.coderleexl.rocoapp
 
 import android.app.Application
+import io.github.coderleexl.rocoapp.host.QqLinkVerification
 import io.github.coderleexl.rocoapp.prefs.AppPreferences
 import org.json.JSONObject
 import org.json.JSONArray
@@ -129,16 +130,19 @@ class RocoApplication : Application() {
         }
     }
 
-    fun notifyQqMobileAuthChanged(enabled: Boolean) {
+    fun isEffectiveQqMobileAuthEnabled(): Boolean =
+        prefs.state.value.qqMobileAuth && QqLinkVerification.isCallbackDomainEnabled(this)
+
+    fun notifyQqMobileAuthChanged() {
         val port = qqAuthPort ?: return
         try {
-            port.postMessage(JSONObject().put("enabled", enabled))
+            port.postMessage(JSONObject().put("enabled", isEffectiveQqMobileAuthEnabled()))
         } catch (_: Exception) {}
     }
 
     private fun pushQqAuthState(port: WebExtension.Port) {
         try {
-            port.postMessage(JSONObject().put("enabled", prefs.state.value.qqMobileAuth))
+            port.postMessage(JSONObject().put("enabled", isEffectiveQqMobileAuthEnabled()))
         } catch (_: Exception) {}
     }
 

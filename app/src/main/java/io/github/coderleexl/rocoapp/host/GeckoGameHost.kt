@@ -85,6 +85,11 @@ class GeckoGameHost(
     private var lastError = ""
     private var destroyed = false
     private var currentSettings: AppSettings = app.prefs.state.value
+    private val effectiveQqMobileAuth get() = currentSettings.qqMobileAuth && _state.value.qqCallbackLinkEnabled
+
+    fun setQqCallbackLinkEnabled(enabled: Boolean) {
+        _state.update { it.copy(qqCallbackLinkEnabled = enabled) }
+    }
 
     private val memoryMonitor = MemoryMonitor { pssMb, health ->
         if (destroyed) return@MemoryMonitor
@@ -513,7 +518,7 @@ class GeckoGameHost(
                 if (scheme in setOf("https", "http", "about", "resource", "data", "blob")) return null
                 val trustedSource = listOfNotNull(request.triggerUri, sessionUrls[session])
                     .firstOrNull { QqAuthPolicy.isTrustedAuthSource(it) }
-                when (QqAuthPolicy.decideExternalLaunch(request.uri, trustedSource, currentSettings.qqMobileAuth)) {
+                when (QqAuthPolicy.decideExternalLaunch(request.uri, trustedSource, effectiveQqMobileAuth)) {
                     QqLaunchDecision.ALLOW_DIRECT -> {
                         launchExternalQq(Uri.parse(request.uri), isIntentUri = false, rawUri = request.uri)
                         return GeckoResult.fromValue(AllowOrDeny.DENY)
@@ -525,7 +530,10 @@ class GeckoGameHost(
                     QqLaunchDecision.DENY_DISABLED -> {
                         app.log.record("qq-auth-disabled")
                         if (session == current && !probeMode) {
-                            onToastPill("已在设置中关闭手机 QQ 授权，可使用网页登录")
+                            onToastPill(
+                                if (!currentSettings.qqMobileAuth) "已在设置中关闭手机 QQ 授权，可使用网页登录"
+                                else "未开启 QQ 回跳，请先点击顶部红条开启或扫码登录"
+                            )
                         }
                         return GeckoResult.fromValue(AllowOrDeny.DENY)
                     }
@@ -553,7 +561,7 @@ class GeckoGameHost(
                     return null
                 }
                 val child = newWindow()
-                if (currentSettings.qqMobileAuth && QqAuthPolicy.isMobileAuthHost(uri)) {
+                if (effectiveQqMobileAuth && QqAuthPolicy.isMobileAuthHost(uri)) {
                     child.settings.userAgentMode = GeckoSessionSettings.USER_AGENT_MODE_MOBILE
                     child.settings.viewportMode = GeckoSessionSettings.VIEWPORT_MODE_MOBILE
                 }

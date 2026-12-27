@@ -35,7 +35,8 @@ data class GameHostState(
     val panY: Float = 0f,
     val memoryPssMb: Int = 0,
     val memoryHealth: MemoryHealth = MemoryHealth.NORMAL,
-    val perfReloadHint: Boolean = false
+    val perfReloadHint: Boolean = false,
+    val qqCallbackLinkEnabled: Boolean = true
 )
 
 /**

@@ -112,6 +112,81 @@ fun DynamicStatusPill(
 }
 
 /**
+ * Floating red-accented frosted glass reminder pill shown when Mobile QQ one-tap login
+ * is desired but Android Open-by-Default link handling for ssl.ptlogin2.qq.com is disabled
+ * (so the app automatically falls back to QR code login until enabled).
+ */
+@Composable
+fun QqLinkReminderPill(
+    visible: Boolean,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(animationSpec = TcMotion.snappySpring()) { -it } + fadeIn(),
+        exit = slideOutVertically(animationSpec = TcMotion.snappySpring()) { -it } + fadeOut(),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(top = 12.dp, start = 14.dp, end = 14.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(999.dp),
+                    borderWidth = 1.dp,
+                    topColor = Color(0xEC321318),
+                    bottomColor = Color(0xE6200B0F),
+                    borderColor = TcColors.AccentRed.copy(alpha = 0.72f)
+                )
+                .clickable(onClick = onOpenSettings)
+                .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(TcColors.AccentRed)
+            )
+            Text(
+                text = "未开启 QQ 回跳（已自动切扫码）",
+                color = Color(0xFFFFD6D4),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(TcColors.AccentRed)
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "去开启 ›",
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x28FFFFFF))
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(TcIcons.Close, contentDescription = "暂不提醒", tint = Color(0xFFFFD6D4), modifier = Modifier.size(11.dp))
+            }
+        }
+    }
+}
+
+/**
  * Clean dark iOS/Flyme navigation bar used only when browsing web pages or handling
  * QQ login popups (hidden automatically in fullscreen game immersion).
  */
@@ -425,6 +500,7 @@ fun SettingsModalSheet(
     diagnosticsReport: () -> String,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleQqMobileAuth: (Boolean) -> Unit,
+    onOpenQqLinkSettings: () -> Unit,
     onToggleDesktopMode: (Boolean) -> Unit,
     onToggleDiagnostics: (Boolean) -> Unit,
     onDebugAudioProbe: () -> Unit,
@@ -547,8 +623,52 @@ fun SettingsModalSheet(
                         )
                     }
 
-                    SettingSwitchRow("手机 QQ 快捷授权", "登录页自动唤起手机 QQ / TIM（关闭则用扫码或账密）", settings.qqMobileAuth) { v ->
+                    SettingSwitchRow("手机 QQ 快捷授权", "需开启 ssl.ptlogin2.qq.com 回跳；未开启时自动切扫码", settings.qqMobileAuth) { v ->
                         onToggleQqMobileAuth(v)
+                    }
+                    if (settings.qqMobileAuth) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (hostState.qqCallbackLinkEnabled) TcColors.AccentGreen.copy(alpha = 0.14f)
+                                    else TcColors.AccentRed.copy(alpha = 0.18f)
+                                )
+                                .clickable(onClick = onOpenQqLinkSettings)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hostState.qqCallbackLinkEnabled) TcColors.AccentGreen else TcColors.AccentRed)
+                                )
+                                Text(
+                                    text = if (hostState.qqCallbackLinkEnabled) {
+                                        "QQ 授权回跳 · 已开启"
+                                    } else {
+                                        "QQ 授权回跳未开启 · 勾选 ssl.ptlogin2.qq.com"
+                                    },
+                                    color = if (hostState.qqCallbackLinkEnabled) TcColors.AccentGreen else Color(0xFFFFB4B0),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Text(
+                                text = if (hostState.qqCallbackLinkEnabled) "查看 ›" else "去开启 ›",
+                                color = if (hostState.qqCallbackLinkEnabled) TcColors.TextSecondary else TcColors.AccentRed,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     SettingSwitchRow("桌面版网页标识", "洛克王国官网需要桌面模式", hostState.desktopMode) { v ->
                         onToggleDesktopMode(v)

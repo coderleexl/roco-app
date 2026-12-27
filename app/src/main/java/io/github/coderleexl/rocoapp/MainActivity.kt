@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.coderleexl.rocoapp.host.GeckoGameHost
+import io.github.coderleexl.rocoapp.host.QqLinkVerification
 import io.github.coderleexl.rocoapp.ui.ShellOverlayState
 import io.github.coderleexl.rocoapp.ui.TimeCasketScreen
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private var probeMode = false
     private var overlayState by mutableStateOf(ShellOverlayState())
     private var lastBackConfirmAt = 0L
+    private var lastQqCallbackLinkEnabled = false
     private val dismissPillRunnable = Runnable {
         overlayState = overlayState.copy(pillMessage = null)
     }
@@ -78,7 +80,8 @@ class MainActivity : ComponentActivity() {
                     overlayState = overlayState,
                     onOverlayChange = { transform -> overlayState = transform(overlayState) },
                     onShowPill = ::showPill,
-                    onToggleQqMobileAuth = { enabled -> app.notifyQqMobileAuthChanged(enabled) },
+                    onToggleQqMobileAuth = { app.notifyQqMobileAuthChanged() },
+                    onOpenQqLinkSettings = ::openQqLinkSettings,
                     onBackClick = ::handleBack,
                     onDebugSelfProbe = { if (BuildConfig.DEBUG) loadProbe() }
                 )
@@ -93,6 +96,8 @@ class MainActivity : ComponentActivity() {
             intent.hasExtra(EXTRA_GAME_MODE) -> intent.getBooleanExtra(EXTRA_GAME_MODE, true)
             else -> app.prefs.state.value.autoGameMode
         }
+        lastQqCallbackLinkEnabled = QqLinkVerification.isCallbackDomainEnabled(this)
+        host.setQqCallbackLinkEnabled(lastQqCallbackLinkEnabled)
         host.initialize(initialGameMode, intent.getStringExtra("probePath"))
         if (!probeMode && intent.action == Intent.ACTION_VIEW && intent.dataString != null) {
             host.handleAuthCallbackUri(intent.dataString)
@@ -220,8 +225,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openQqLinkSettings() {
+        try {
+            startActivity(QqLinkVerification.openByDefaultSettingsIntent(this))
+        } catch (_: Exception) {
+            showPill("请手动前往 系统设置 → 应用管理 → 时光匣 → 默认打开")
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (!probeMode) {
+            val nowEnabled = QqLinkVerification.isCallbackDomainEnabled(this)
+            val turnedOn = !lastQqCallbackLinkEnabled && nowEnabled
+            lastQqCallbackLinkEnabled = nowEnabled
+            host.setQqCallbackLinkEnabled(nowEnabled)
+            app.notifyQqMobileAuthChanged()
+            if (turnedOn && app.prefs.state.value.qqMobileAuth) {
+                overlayState = overlayState.copy(qqLinkReminderDismissed = false)
+                showPill("已开启 QQ 自动回跳，正在切换一键登录…")
+                if (!host.state.value.isGameReady) {
+                    handler.postDelayed({
+                        if (!isDestroyed && !host.state.value.isGameReady) {
+                            host.loadHome()
+                        }
+                    }, 250L)
+                }
+            }
+        }
         host.onResume()
     }
 

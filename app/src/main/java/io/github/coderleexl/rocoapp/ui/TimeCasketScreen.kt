@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.coderleexl.rocoapp.host.GeckoGameHost
 import io.github.coderleexl.rocoapp.prefs.AppPreferences
@@ -21,6 +23,7 @@ import io.github.coderleexl.rocoapp.ui.components.DynamicStatusPill
 import io.github.coderleexl.rocoapp.ui.components.FloatingTextInputBar
 import io.github.coderleexl.rocoapp.ui.components.FlymeEdgeHandle
 import io.github.coderleexl.rocoapp.ui.components.LaunchCurtain
+import io.github.coderleexl.rocoapp.ui.components.QqLinkReminderPill
 import io.github.coderleexl.rocoapp.ui.components.SettingsModalSheet
 import io.github.coderleexl.rocoapp.ui.components.VirtualGamepadOverlay
 import io.github.coderleexl.rocoapp.ui.components.VirtualMouseOverlay
@@ -34,6 +37,7 @@ data class ShellOverlayState(
     val textInputOpen: Boolean = false,
     val zoomDockOpen: Boolean = false,
     val editLayoutMode: Boolean = false,
+    val qqLinkReminderDismissed: Boolean = false,
     val pillMessage: String? = null
 )
 
@@ -45,6 +49,7 @@ fun TimeCasketScreen(
     onOverlayChange: ((ShellOverlayState) -> ShellOverlayState) -> Unit,
     onShowPill: (String) -> Unit,
     onToggleQqMobileAuth: (Boolean) -> Unit,
+    onOpenQqLinkSettings: () -> Unit,
     onBackClick: () -> Unit,
     onDebugSelfProbe: () -> Unit
 ) {
@@ -130,9 +135,10 @@ fun TimeCasketScreen(
             }
 
             // Cold-start obsidian splash curtain (covers initial cold boot seamlessly into fullscreen)
+            val launchCurtainVisible = hostState.lastError.isEmpty() && hostState.isLoading &&
+                (hostState.sanitizedUrl.isEmpty() || (hostState.isGameModeRequested && !hostState.isGameOnlyActive && !hostState.isPopupWindow))
             LaunchCurtain(
-                visible = hostState.lastError.isEmpty() && hostState.isLoading &&
-                    (hostState.sanitizedUrl.isEmpty() || (hostState.isGameModeRequested && !hostState.isGameOnlyActive && !hostState.isPopupWindow)),
+                visible = launchCurtainVisible,
                 statusText = hostState.statusMessage,
                 progress = hostState.progress
             )
@@ -166,6 +172,30 @@ fun TimeCasketScreen(
                 onSend = host::commitTextToGame,
                 onDismiss = { onOverlayChange { it.copy(textInputOpen = false) } },
                 modifier = Modifier.align(Alignment.TopCenter)
+            )
+
+            // Red-accented floating reminder when QQ callback link is not enabled (auto-fallback to QR)
+            val showQqReminder = settings.qqMobileAuth &&
+                !hostState.qqCallbackLinkEnabled &&
+                !hostState.isGameReady &&
+                !launchCurtainVisible &&
+                !overlayState.qqLinkReminderDismissed &&
+                !overlayState.controlCenterOpen &&
+                !overlayState.settingsOpen &&
+                !overlayState.textInputOpen &&
+                !overlayState.zoomDockOpen &&
+                !overlayState.editLayoutMode &&
+                overlayState.pillMessage.isNullOrBlank()
+            QqLinkReminderPill(
+                visible = showQqReminder,
+                onOpenSettings = onOpenQqLinkSettings,
+                onDismiss = { onOverlayChange { it.copy(qqLinkReminderDismissed = true) } },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .then(
+                        if (!hostState.isGameOnlyActive) Modifier.safeDrawingPadding().padding(top = 52.dp)
+                        else Modifier
+                    )
             )
 
             // Dynamic Island status pill
@@ -243,8 +273,14 @@ fun TimeCasketScreen(
                     val updated = prefs.update { it.copy(qqMobileAuth = enabled) }
                     host.syncSettings(updated)
                     onToggleQqMobileAuth(enabled)
-                    onShowPill(if (enabled) "已开启手机 QQ 快捷授权 · 刷新登录页生效" else "已切回网页扫码 / 账密登录")
+                    if (enabled && !hostState.qqCallbackLinkEnabled) {
+                        onOverlayChange { it.copy(qqLinkReminderDismissed = false) }
+                        onShowPill("请先在默认打开中勾选 ssl.ptlogin2.qq.com")
+                    } else {
+                        onShowPill(if (enabled) "已开启手机 QQ 快捷授权 · 刷新登录页生效" else "已切回网页扫码 / 账密登录")
+                    }
                 },
+                onOpenQqLinkSettings = onOpenQqLinkSettings,
                 onToggleDesktopMode = { host.setDesktopMode(it) },
                 onToggleDiagnostics = { enabled ->
                     host.applyPerformance(settings.quality, settings.dprCap, enabled, userInitiated = false)
