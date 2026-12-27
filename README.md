@@ -20,7 +20,9 @@
 
 ## 安装
 
-Android 正式版需要 Android 8.0 或更高版本和 64 位 ARM 设备。打开[版本下载页](https://github.com/coderleexl/roco-app/releases)，在 Android 正式版下选择 `time-casket-<版本>-release.apk`。同页提供 `SHA256SUMS.txt` 和[签名说明](docs/android-release.md)。
+[下载 Android 0.2.0 正式版 APK](https://github.com/coderleexl/roco-app/releases/download/android-v0.2.0/time-casket-0.2.0-release.apk) · [最新正式版和校验值](https://github.com/coderleexl/roco-app/releases/latest) · [签名说明](docs/android-release.md)
+
+需要 Android 8.0 或更高版本和 64 位 ARM 设备。
 
 **旧测试版与正式版签名不同，不能直接覆盖。** 如需保留数据，请继续使用原签名的更新包，切勿直接卸载或清除数据。首次安装正式版后，后续正式版使用同一长期签名升级。
 

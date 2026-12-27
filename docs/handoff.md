@@ -1,12 +1,19 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 10）正式版已发布，运行与真机边界
+
+- [Android 0.2.0 正式版](https://github.com/coderleexl/roco-app/releases/tag/android-v0.2.0) 已是 Latest，非草稿、非预发布。标签 `android-v0.2.0` 指向 `000dc7b71b877584e9b041955c12d92c8d6905c1`，与[正式运行 52125312390](https://github.com/coderleexl/roco-app/actions/runs/52125312390) 一致。同次引擎回归、Debug、8 项模拟器样例（逐份报告核对）、Release lint/构建、长期签名和发布均成功。
+- APK、SHA256SUMS.txt、README-android.md 三个附件均已上传。`time-casket-0.2.0-release.apk` 共 102,972,131 字节，SHA-256 `33dec52fe5d255c7166092dc3ffd0eb57753663ad0e717eb960e654ea3b6a80f`，签名任务、GitHub 公开附件摘要和已下载校验文件一致。证书指纹与[签名说明](android-release.md)相符，私有备份本机校验通过。手机保留测试签名，勿用正式 APK 强行覆盖。
+- 同提交独立 [push 检查 52125293437](https://github.com/coderleexl/roco-app/actions/runs/52125293437) 首次运行中，`activityHttpBridgeReturnsLocalRealmAndPreservesFailureStatus` 等待超时。未见兼容扩展就绪计数，fixture 标题和错误均为空，不能认定 HTTP 转发本身失败。正式运行此项耗时 4.831 秒，通过。独立检查仅重跑失败任务后 attempt 2 成功，未放宽断言。冷启动偶发超时仍需关注。
+- code 37 未采到可对照的真机战斗。23:03 系统曾在应用已退后台时记录 LOW_MEMORY，不作为前台崩溃证据。此前 code 36 战斗的网页内容线程负载较高，无法分离诊断、脚本和绘制各自的贡献。开过网络诊断后关闭开关，原生端会忽略消息，已安装扩展的请求监听仍可能有开销。后续优先确认相同战斗场景下的画面间隔和声音，再评估诊断开关对照。按用户要求暂缓 Ruffle 升级。
+
 ## 2026-12-27（续 9）Android 0.2.0 code 37 性能复核及首次固定正式签名
 
 - 对照 `71ac80f` 至 `1ee137c`。code 36 魅族 21 已进王国城堡和实战，用户确认登录礼包报错后已领到。其与 QQ 回跳时的网络 error 分开记录，未重试领取、未修改活动 HTTP/Socket、未确认根因。用户特许的两次画面读取中第一次工具未能显示，第二次只见联动加载 0%，没有可归因的错误码。未保存画面到仓库。上一条“验收通过”仅适用于进入和显示。
 - **失败证据**。用户明确报告战斗动画和音乐严重卡顿。code 36 只读 SurfaceFlinger 游戏 SurfaceView 两个可能重叠的窗口各取 127 次呈现，跨度约 18.4/16.3 秒，间隔中位数均 99.8 ms，最长约 1181 ms。内容线程采样 87%/94% 单核，CanvasRenderer 22.5%/33%。当时两个活动音轨系统 underruns 均为 0，不能排除内容线程供音断续，未录音。战斗连续采样各进程 PSS 合计约 2.51–2.60 GiB，另有 22:32:29 的短时 5003 MiB，未据此判定内存泄漏。红条还可能由 UI_HIDDEN=20 被当成高压并一直保留造成。
 - **已修复并在本地验证**。原版 `a7cf621` 用实际 XPI 的 checkOptions/load/reload/configureBuilder 做离线复现，选 low/high 后重载仍得到 medium。现仅在用户重载已核验的主电影时写入 loadedConfig.quality，复测 medium→low→high→medium 与预期一致，未运行游戏 Wasm。无已存偏好时采用 low/1.0x；关闭诊断时解绑 trace；纠正内存提示与采样口径。兼容扩展升 1.6.0，修复 QQ 授权脚本注册竞态、延迟投递、过早成功提示和待回跳超时清理。未改引擎、包名、游戏时钟、系统设置或音量。
 - **本地证据**。Node 85/85、独立 iOS bridge 7/7、Python 6/6、JVM 23/23。初次尝试 testReleaseUnitTest 失败，项目没有该任务。改用 testDebugUnitTest、lintDebug/Release（0 错，26/27 警告）、assembleDebug、assembleDebugAndroidTest、assembleRelease，JBR 25 构建成功。原版 XPI 下载曾超时，恢复后 SHA-256 匹配锁。原测试签名本地包 v2/v3、16 KiB 对齐、Ruffle 与 12 个兼容资源逐字节通过，SHA-256 `ee3e6646e0ccee574c5bc5634a147360b2dffbeb6f1de2d69962b64ca180afd5`。无线 adb install -r Success，查询 code 37，首次安装时间未变。
-- **正式发布**。11 月候选证书未公开发行，原仓库 Secret 数量为 0。用户明确同意首次正式版新建固定长期签名。仓库已设置 Actions Secret，恢复材料仅在用户私有目录。公开证书指纹与流程见 [签名说明](android-release.md)。仅 main 手动 publish 才允许正式发行，必须同次引擎、Debug、smoke、Release 签名和校验通过。此前手机测试签名独立保留。推送后核实工作流、标签和附件。
+- **正式发布**。11 月候选证书未公开发行，原仓库 Secret 数量为 0。用户明确同意首次正式版新建固定长期签名。仓库已设置 Actions Secret，恢复材料仅在用户私有目录。公开证书指纹与流程见 [签名说明](android-release.md)。仅 main 手动 publish 才允许正式发行，必须同次引擎、Debug、smoke、Release 签名和校验通过。此前手机测试签名独立保留。
 - **待验收**。新版真实 QQ 冷启动和授权回跳、礼包稳定性、战斗帧间隔和音乐、长时间游玩均未复测。下次由用户在非战斗时确认「流畅 + 1.0x」并热重载，再对比同一场景。正式签名首次安装及后续同签名升级尚未在手机验证。
 
 ## 2026-12-27（续 8）：真机验收通过、旧版缓存清理与 README 实机演示图上线
