@@ -1,5 +1,15 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 8）：真机验收通过、旧版缓存清理与 README 实机演示图上线
+
+- **魅族 21 真机验收结果（`0.2.0` / `versionCode 36`）**：
+  - **已实机验证通过**：开启 `ssl.ptlogin2.qq.com` 默认打开后，手机 QQ 一键登录直接回跳进时光匣 `#mainiframe`、成功进入王国城堡且不再报进游戏「网络 error」；实时回合战斗（雪羽灵兽 vs 板板壳）、技能动画、中文技能文字、黑边磨砂键盘键帽（`↑↓←→` + `回车` / `空格`）与 Flyme/iOS 毛玻璃控制台抽屉实机正常渲染与响应。
+  - **已知未完全兼容项（如实保留）**：进入城堡自动弹出的「登录礼包」弹窗实机仍观察到 `哎呀，出现了网络故障：ioError`，背景音乐与长时游玩内存仍待后续继续优化。
+- **旧版缓存清理**：
+  - 本地释放 **399.26 MB**：清理旧版 `release-assets/time-casket-0.1.27-debug.apk`（388.15 MB）、旧 `0.1.27` `VERSION`/`SHA256SUMS.txt`（已更新为当前 `0.2.0` 信息）、未打补丁的 `.cache/ruffle.xpi`（11.11 MB）及旧 `test-results/`；保留当前构建所需 `.cache/ruffle-patched.xpi`、`release-assets/time-casket-0.2.0-arm64-local.apk` 及用户本地未追踪文件。
+  - GitHub Actions 清理 **41 条**历史旧提交缓存，仅保留最新 **9 条**活跃缓存，释放 **4,697.18 MB（~4.59 GB）**。
+- **演示图片与文档**：在 `docs/images/` 新增 4 张魅族 21 实机脱敏截图（`demo-world.png`、`demo-control-center.png`、`demo-battle.png`、`demo-battle-fx.png`，角色昵称已高斯模糊脱敏，分辨率统一 `1440×665`）并嵌入 `README.md` 展示。
+
 ## 2026-12-27（续 7）：修复手 Q 授权回跳后进游戏报「网络 error」（`singleTask` + 严禁顶层直开 `jump`，code 36）
 
 - **版本**：`0.2.0` / `versionCode 36`。
