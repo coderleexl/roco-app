@@ -4,7 +4,9 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -58,6 +60,7 @@ class GeckoGameHost(
     private val windows get() = registry.items
     private val current get() = registry.current
     private val history = mutableMapOf<GeckoSession, Boolean>()
+    private val sessionUrls = mutableMapOf<GeckoSession, String>()
     private val prompts = mutableListOf<AlertDialog>()
     private val pressedKeys = mutableMapOf<Int, Long>()
     private var mouseDownTime = 0L
@@ -489,15 +492,35 @@ class GeckoGameHost(
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
-                val scheme = Uri.parse(request.uri).scheme
+                val scheme = Uri.parse(request.uri).scheme?.lowercase()
                 if (scheme !in setOf("https", "http", "about", "resource", "data", "blob")) {
-                    app.log.record("external-scheme-blocked")
-                    if (session == current) {
-                        lastError = "网页尝试拉起外部应用，已拦截；请使用网页方式登录"
-                        _state.update { it.copy(lastError = lastError, statusMessage = lastError) }
-                        if (!probeMode) onToastPill("已拦截外部应用跳转，请用网页登录")
+                    val sourceUrl = request.triggerUri ?: sessionUrls[session]
+                    when (QqAuthPolicy.decideExternalLaunch(request.uri, sourceUrl, currentSettings.qqMobileAuth)) {
+                        QqLaunchDecision.ALLOW_DIRECT -> {
+                            launchExternalQq(Uri.parse(request.uri), isIntentUri = false, rawUri = request.uri)
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                        QqLaunchDecision.ALLOW_INTENT -> {
+                            launchExternalQq(null, isIntentUri = true, rawUri = request.uri)
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                        QqLaunchDecision.DENY_DISABLED -> {
+                            app.log.record("qq-auth-disabled")
+                            if (session == current && !probeMode) {
+                                onToastPill("已在设置中关闭手机 QQ 授权，可使用网页登录")
+                            }
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                        QqLaunchDecision.DENY_UNTRUSTED -> {
+                            app.log.record("external-scheme-blocked")
+                            if (session == current) {
+                                lastError = "网页尝试拉起外部应用，已拦截；请使用网页方式登录"
+                                _state.update { it.copy(lastError = lastError, statusMessage = lastError) }
+                                if (!probeMode) onToastPill("已拦截外部应用跳转，请用网页登录")
+                            }
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
                     }
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
                 return null
             }
@@ -508,6 +531,10 @@ class GeckoGameHost(
                     return null
                 }
                 val child = newWindow()
+                if (currentSettings.qqMobileAuth && QqAuthPolicy.isMobileAuthHost(uri)) {
+                    child.settings.userAgentMode = GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+                    child.settings.viewportMode = GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+                }
                 registry.add(child, session)
                 applySettingsToSession(child, currentSettings)
                 popupOpened++
@@ -525,6 +552,7 @@ class GeckoGameHost(
                 hasUserGesture: Boolean
             ) {
                 app.log.record("navigation", url)
+                if (!url.isNullOrBlank()) sessionUrls[session] = url
                 if (session == current) {
                     _state.update { it.copy(sanitizedUrl = SafeDiagnostics.url(url)) }
                 }
@@ -668,9 +696,48 @@ class GeckoGameHost(
         app.gameFrames.setGameView(session, _state.value.isGameModeRequested)
     }
 
+    private fun launchExternalQq(directUri: Uri?, isIntentUri: Boolean, rawUri: String) {
+        try {
+            val intent = if (isIntentUri) {
+                val parsed = Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME)
+                parsed.selector = null
+                parsed.component = null
+                if (!QqAuthPolicy.allowsParsedIntent(parsed.scheme, parsed.`package`)) {
+                    app.log.record("qq-auth-denied")
+                    return
+                }
+                parsed.action = Intent.ACTION_VIEW
+                parsed.addCategory(Intent.CATEGORY_BROWSABLE)
+                parsed
+            } else {
+                Intent(Intent.ACTION_VIEW, directUri).addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            val pm = activity.packageManager
+            val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .ifEmpty { pm.queryIntentActivities(intent, 0) }
+            val matchedPackages = resolved.mapNotNull { it.activityInfo?.packageName }.toSet()
+            val targetPackage = QqAuthPolicy.ALLOWED_QQ_PACKAGES.firstOrNull { it in matchedPackages }
+            if (targetPackage == null) {
+                app.log.record("qq-auth-missing")
+                if (!probeMode) onToastPill("未检测到手机 QQ / TIM，请用网页账密或扫码登录")
+                return
+            }
+            intent.setPackage(targetPackage)
+            // Keep Mobile QQ in the same task flow (no NEW_TASK) so confirming returns cleanly.
+            intent.flags = intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+            activity.startActivity(intent)
+            app.log.record("qq-auth-launch")
+            if (!probeMode) onToastPill("正在唤起手机 QQ 授权…")
+        } catch (_: Exception) {
+            app.log.record("qq-auth-failed")
+            if (!probeMode) onToastPill("唤起手机 QQ 失败，可使用网页账密或扫码")
+        }
+    }
+
     private fun closeWindow(session: GeckoSession) {
         if (!registry.remove(session)) return
         history.remove(session)
+        sessionUrls.remove(session)
         if (browser.session == session) browser.releaseSession()
         app.gameFrames.detach(session)
         session.close()

@@ -44,6 +44,7 @@ fun TimeCasketScreen(
     overlayState: ShellOverlayState,
     onOverlayChange: ((ShellOverlayState) -> ShellOverlayState) -> Unit,
     onShowPill: (String) -> Unit,
+    onToggleQqMobileAuth: (Boolean) -> Unit,
     onBackClick: () -> Unit,
     onDebugSelfProbe: () -> Unit
 ) {
@@ -236,6 +237,12 @@ fun TimeCasketScreen(
                 onUpdateSettings = { transform ->
                     val updated = prefs.update(transform)
                     host.syncSettings(updated)
+                },
+                onToggleQqMobileAuth = { enabled ->
+                    val updated = prefs.update { it.copy(qqMobileAuth = enabled) }
+                    host.syncSettings(updated)
+                    onToggleQqMobileAuth(enabled)
+                    onShowPill(if (enabled) "已开启手机 QQ 快捷授权 · 刷新登录页生效" else "已切回网页扫码 / 账密登录")
                 },
                 onToggleDesktopMode = { host.setDesktopMode(it) },
                 onToggleDiagnostics = { enabled ->

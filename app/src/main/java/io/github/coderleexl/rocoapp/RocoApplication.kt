@@ -32,6 +32,7 @@ class RocoApplication : Application() {
     var diagnosticReady = false
         private set
     private var diagnosticsInstallRequested = false
+    private var qqAuthPort: WebExtension.Port? = null
     val probe by lazy { LocalProbeServer(
         audioScript = { assets.open("probe/audio.js").use { it.readBytes() } },
         viewAsset = { path -> assets.open(path).use { it.readBytes() } },
@@ -83,6 +84,24 @@ class RocoApplication : Application() {
                             return GeckoResult.fromValue("ok")
                         }
                     }, "time_casket_socket")
+                    extension.setMessageDelegate(object : WebExtension.MessageDelegate {
+                        override fun onConnect(port: WebExtension.Port) {
+                            val sender = port.sender
+                            if (sender.webExtension.id != "compatibility@roco.local" || sender.session != null) {
+                                port.disconnect(); return
+                            }
+                            qqAuthPort = port
+                            port.setDelegate(object : WebExtension.PortDelegate {
+                                override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                                    pushQqAuthState(port)
+                                }
+                                override fun onDisconnect(port: WebExtension.Port) {
+                                    if (qqAuthPort === port) qqAuthPort = null
+                                }
+                            })
+                            pushQqAuthState(port)
+                        }
+                    }, "time_casket_qq_auth")
                 }
             }, { error ->
                 compatibilityState = "资源兼容扩展安装失败"
@@ -108,6 +127,19 @@ class RocoApplication : Application() {
         if (BuildConfig.DEBUG || prefs.state.value.diagnosticsEnabled) {
             ensureDiagnosticsInstalled()
         }
+    }
+
+    fun notifyQqMobileAuthChanged(enabled: Boolean) {
+        val port = qqAuthPort ?: return
+        try {
+            port.postMessage(JSONObject().put("enabled", enabled))
+        } catch (_: Exception) {}
+    }
+
+    private fun pushQqAuthState(port: WebExtension.Port) {
+        try {
+            port.postMessage(JSONObject().put("enabled", prefs.state.value.qqMobileAuth))
+        } catch (_: Exception) {}
     }
 
     fun ensureDiagnosticsInstalled() {

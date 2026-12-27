@@ -1,6 +1,8 @@
 # Compatibility gates
 
-## 0.2.0 待真机验收：沉浸交互壳、虚拟手柄/鼠标、Flash 降载优化与 98MB Release 瘦身
+## 0.2.0（code 30）待真机验收：沉浸交互壳、虚拟手柄/鼠标、手机 QQ 快捷授权、Flash 降载优化与 98MB Release 瘦身
+
+2026-12-27（续）：新增手机 QQ 快捷授权（仅对 `graph.qq.com`/`*.ptlogin2.qq.com`/`openmobile.qq.com` 分域切换 Android 移动 UA，`<queries>` + `QqAuthPolicy` 可信来源与 QQ/TIM 包名白名单受限放行 `wtloginmqq://`/`mqqapi://`/`tim://` 深链，设置页可随时开关切换回扫码/账密，不记录原始授权链接）。实际唤起手 Q 及确认后回调是否回写至时光匣待真机实测。
 
 2026-12-27：新增 Jetpack Compose（Flyme/iOS 风格）沉浸外壳、解耦的 `GameHost`/`GeckoGameHost`、黑边 8 向虚拟手柄与拖拽布局编辑、虚拟鼠标触控板（`SOURCE_MOUSE` 悬停/点击/拖拽/滚轮）、悬浮中文输入条与画面缩放；同时为 Flash 补齐默认均衡画质与 1.5x DPR 上限、全屏视口样式缓存去重、外围装饰 Flash 挂起、Release 默认关闭高开销诊断抓包以及内存健康度监测。Release 包切换为单 `arm64-v8a` + `.so` 压缩 + R8 裁剪，体积从 388.15 MB 降至 98.17 MB（Debug 保留 `x86_64` 供模拟器回归，体积 200.69 MB）。本地 Node 76 / Python 6 / iOS bridge 7 / JVM 18 / `lintDebug` / `lintRelease` / 双包 `verify_ruffle_apk.py` / `zipalign -c -P 16 4` 全部通过；**真机交互、帧率、内存改善、战斗文字/音乐/活动兼容与云端 8 项 Gecko smoke 仍待验收**。
 

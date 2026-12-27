@@ -1,5 +1,16 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续）：手机 QQ 快捷授权（分域移动 UA + 白名单深链唤起）
+
+- **版本**：`0.2.0` / `versionCode 30`。
+- **分域移动端 UA（不破坏官网桌面布局）**：新增 `qq-auth-ua.js`（后台 `webRequest.onBeforeSendHeaders`）与动态注册的 `qq-auth-mobile.js`（MAIN world `navigator.userAgent/platform` 同步），**仅针对 6 个 QQ 官方授权域**（`graph.qq.com`、`xui/ssl/ui/ptlogin2.qq.com`、`openmobile.qq.com`）切换 Android 手机 Chrome UA；`17roco.qq.com`、`web2.17roco.qq.com`、`res.17roco.qq.com` 保持桌面 UA 不动。`onNewSession` 打开上述登录域弹窗时同步设为移动 UA。
+- **受限白名单拉起手机 QQ / TIM**：
+  - `AndroidManifest.xml` 补齐 Android 11+ `<queries>`（`com.tencent.mobileqq`、`com.tencent.tim`、`com.tencent.qqlite` 及 `wtloginmqq`/`mqqapi`/`mqqwpa`/`tim`）。
+  - 新增 `host/QqAuthPolicy.kt` 严格策略：仅当设置开关开启且触发来源为精确 HTTPS 官方 `qq.com` 授权/游戏域时，才放行 `wtloginmqq://`/`mqqapi://`/`mqqwpa://`/`tim://`（以及严格校验并清除 selector/component 的 `intent://`），并且 `Intent` 强制限定包名白名单、不加 `FLAG_ACTIVITY_NEW_TASK` 以便授权完直接回退到时光匣任务栈。日志仅记固定分类（`qq-auth-launch`/`qq-auth-missing`/`qq-auth-denied`），不记录完整 URI 或登录参数。
+  - 设置页新增「手机 QQ 快捷授权」实时开关（默认开启，关闭可切回 PC 扫码 / 账密登录）。
+- **本地已验证证据**：Node **85/85**（含 `qq-auth.test.cjs`）、Python **6/6**、JVM **22/22**（含 `QqAuthPolicyTest`）、`lintDebug`/`lintRelease`、`assembleDebug`/`assembleRelease`、`apksigner`（v2/v3）、`zipalign -c -P 16 4` 与双包 `verify_ruffle_apk.py` 全部通过；本地重签 `arm64-v8a` Release 包 `time-casket-0.2.0-arm64-local.apk`（`102,968,035` 字节 / **98.20 MB**，SHA256 `849fc548fdd62f37ea4492cc3539bae88b187545727186212400892d964cffc6`）。
+- **未验证项**：**手机 QQ 拉起及授权确认后是否成功回写 Cookie 到时光匣（或是否会跳系统浏览器）仍待魅族 21 真机实测验收**；云端 `main` 8 项模拟器 smoke test 待最新提交运行结果。
+
 ## 2026-12-27：Android 0.2.0 沉浸交互重构、虚拟手柄/鼠标、Flash 性能优化与包体瘦身
 
 - **版本**：`0.2.0` / `versionCode 29`（保留原 `applicationId = io.github.coderleexl.rocoapp`）。

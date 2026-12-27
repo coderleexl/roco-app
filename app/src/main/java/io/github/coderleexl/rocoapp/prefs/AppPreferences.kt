@@ -60,6 +60,7 @@ data class AppSettings(
     val quality: RenderQuality = RenderQuality.MEDIUM,
     val dprCap: DprCap = DprCap.X1_5,
     val mouseSensitivity: Float = 1.35f,
+    val qqMobileAuth: Boolean = true,
     val diagnosticsEnabled: Boolean = BuildConfig.DEBUG,
     val handleSide: HandleSide = HandleSide.RIGHT,
     val handleOffsetFraction: Float = 0.36f,
@@ -133,6 +134,7 @@ class AppPreferences(context: Context) {
             quality = RenderQuality.fromWire(prefs.getString("quality", RenderQuality.MEDIUM.wire)),
             dprCap = DprCap.fromWire(dprRaw),
             mouseSensitivity = prefs.getFloat("mouse_sensitivity", 1.35f).coerceIn(0.6f, 2.5f),
+            qqMobileAuth = prefs.getBoolean("qq_mobile_auth", true),
             diagnosticsEnabled = prefs.getBoolean("diagnostics_enabled", BuildConfig.DEBUG),
             handleSide = handleSide,
             handleOffsetFraction = prefs.getFloat("handle_offset", 0.36f).coerceIn(0.14f, 0.86f),
@@ -166,6 +168,7 @@ class AppPreferences(context: Context) {
             .putString("quality", s.quality.wire)
             .putString("dpr_cap", s.dprCap.wire.toString())
             .putFloat("mouse_sensitivity", s.mouseSensitivity)
+            .putBoolean("qq_mobile_auth", s.qqMobileAuth)
             .putBoolean("diagnostics_enabled", s.diagnosticsEnabled)
             .putString("handle_side", s.handleSide.name)
             .putFloat("handle_offset", s.handleOffsetFraction)

@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     overlayState = overlayState,
                     onOverlayChange = { transform -> overlayState = transform(overlayState) },
                     onShowPill = ::showPill,
+                    onToggleQqMobileAuth = { enabled -> app.notifyQqMobileAuthChanged(enabled) },
                     onBackClick = ::handleBack,
                     onDebugSelfProbe = { if (BuildConfig.DEBUG) loadProbe() }
                 )

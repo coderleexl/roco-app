@@ -15,6 +15,12 @@
     "webRequestBlocking",
     "https://17roco.qq.com/*",
     "https://web2.17roco.qq.com/*",
+    "https://graph.qq.com/*",
+    "https://xui.ptlogin2.qq.com/*",
+    "https://ssl.ptlogin2.qq.com/*",
+    "https://ui.ptlogin2.qq.com/*",
+    "https://ptlogin2.qq.com/*",
+    "https://openmobile.qq.com/*",
     "https://res.17roco.qq.com/swf/*",
     "https://res.17roco.qq.com/libs/*",
     "https://res.17roco.qq.com/conf/*",
@@ -47,7 +53,8 @@
   "background": {
     "scripts": [
       "public-swf.js",
-      "socket-background.js"
+      "socket-background.js",
+      "qq-auth-ua.js"
     ]
   }
 }

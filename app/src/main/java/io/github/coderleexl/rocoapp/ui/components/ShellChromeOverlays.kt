@@ -424,6 +424,7 @@ fun SettingsModalSheet(
     hostState: GameHostState,
     diagnosticsReport: () -> String,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onToggleQqMobileAuth: (Boolean) -> Unit,
     onToggleDesktopMode: (Boolean) -> Unit,
     onToggleDiagnostics: (Boolean) -> Unit,
     onDebugAudioProbe: () -> Unit,
@@ -546,6 +547,9 @@ fun SettingsModalSheet(
                         )
                     }
 
+                    SettingSwitchRow("手机 QQ 快捷授权", "登录页自动唤起手机 QQ / TIM（关闭则用扫码或账密）", settings.qqMobileAuth) { v ->
+                        onToggleQqMobileAuth(v)
+                    }
                     SettingSwitchRow("桌面版网页标识", "洛克王国官网需要桌面模式", hostState.desktopMode) { v ->
                         onToggleDesktopMode(v)
                     }
