@@ -3,11 +3,27 @@
   'use strict';
   function createGameView(sourceWindow) {
     let activePlayer, restore = [], resizeWindow, resizeListener, visualViewport;
+    let zoomScale = 1, panX = 0, panY = 0, lastFitKey = '';
+    function clamp(value, min, max) {
+      return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+    }
     function exit() {
       if (resizeWindow) resizeWindow.removeEventListener('resize', resizeListener);
       if (visualViewport) for (const event of ['resize', 'scroll']) visualViewport.removeEventListener(event, resizeListener);
       for (const undo of restore.reverse()) { try { undo(); } catch (_) {} }
       restore = []; activePlayer = resizeWindow = resizeListener = visualViewport = undefined;
+      lastFitKey = '';
+    }
+    function setZoom(scale, nextPanX = 0, nextPanY = 0) {
+      zoomScale = clamp(scale, 1, 3);
+      if (zoomScale <= 1.001) {
+        zoomScale = 1; panX = 0; panY = 0;
+      } else {
+        panX = clamp(nextPanX, -1, 1);
+        panY = clamp(nextPanY, -1, 1);
+      }
+      lastFitKey = '';
+      if (resizeListener) resizeListener();
     }
     function official(win) {
       const url = new URL(win.location.href);
@@ -17,6 +33,21 @@
       const old = node.getAttribute(name);
       restore.push(() => old === null ? node.removeAttribute(name) : node.setAttribute(name, old));
       node.setAttribute(name, value);
+    }
+    function suspendDecorativePlayers(topDoc) {
+      try {
+        if (typeof topDoc?.querySelectorAll !== 'function') return;
+        for (const el of [...topDoc.querySelectorAll('ruffle-object,ruffle-embed,ruffle-player')].slice(0, 4)) {
+          try {
+            const p = el.wrappedJSObject || el;
+            const api = p.ruffle?.();
+            if (api?.isPlaying && typeof api.suspend === 'function') {
+              api.suspend();
+              restore.push(() => { try { api.resume?.(); } catch (_) {} });
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
     }
     function enter(element, targetWindow = sourceWindow) {
       const player = element.wrappedJSObject || element;
@@ -50,7 +81,7 @@
           }
           const style = doc.createElement('style');
           style.textContent = `
-html[data-time-casket-view],html[data-time-casket-view] body{margin:0!important;padding:0!important;min-width:0!important;min-height:0!important;width:100%!important;height:100%!important;overflow:hidden!important;background:#000!important}
+html[data-time-casket-view],html[data-time-casket-view] body{margin:0!important;padding:0!important;min-width:0!important;min-height:0!important;width:100%!important;height:100%!important;overflow:hidden!important;background:#0B0C10!important}
 html[data-time-casket-view] body *{visibility:hidden!important}
 html[data-time-casket-view] [data-time-casket-path]{display:block!important;visibility:hidden!important;position:static!important;margin:0!important;padding:0!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;overflow:visible!important;clip:auto!important;clip-path:none!important;opacity:1!important}
 html[data-time-casket-view] [data-time-casket-target]{display:block!important;visibility:visible!important;position:fixed!important;left:0!important;top:0!important;margin:0!important;padding:0!important;border:0!important;width:${width}px!important;height:${height}px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;transform:none!important;transform-origin:0 0!important;z-index:2147483647!important;opacity:1!important}
@@ -59,6 +90,7 @@ html[data-time-casket-view] [data-time-casket-target] *{visibility:visible!impor
           restore.push(() => style.remove());
         }
         const top = chain.at(-1);
+        if (chain.length > 1) suspendDecorativePlayers(top.win.document);
         const oldStyle = top.target.getAttribute('style');
         restore.push(() => oldStyle === null ? top.target.removeAttribute('style') : top.target.setAttribute('style', oldStyle));
         const fit = () => {
@@ -68,9 +100,19 @@ html[data-time-casket-view] [data-time-casket-target] *{visibility:visible!impor
           if (!(Number.isFinite(availableWidth) && Number.isFinite(availableHeight) && availableWidth > 0 && availableHeight > 0)) return;
           const offsetLeft = Number.isFinite(viewport?.offsetLeft) ? viewport.offsetLeft : 0;
           const offsetTop = Number.isFinite(viewport?.offsetTop) ? viewport.offsetTop : 0;
-          const scale = Math.min(availableWidth / width, availableHeight / height);
-          top.target.style.setProperty('left', (offsetLeft + (availableWidth - width * scale) / 2) + 'px', 'important');
-          top.target.style.setProperty('top', (offsetTop + (availableHeight - height * scale) / 2) + 'px', 'important');
+          const fitKey = `${availableWidth}|${availableHeight}|${offsetLeft}|${offsetTop}|${zoomScale}|${panX}|${panY}`;
+          if (fitKey === lastFitKey) return;
+          lastFitKey = fitKey;
+          const baseScale = Math.min(availableWidth / width, availableHeight / height);
+          const scale = baseScale * zoomScale;
+          const scaledW = width * scale;
+          const scaledH = height * scale;
+          const extraX = Math.max(0, (scaledW - availableWidth) / 2);
+          const extraY = Math.max(0, (scaledH - availableHeight) / 2);
+          const left = offsetLeft + (availableWidth - scaledW) / 2 - panX * extraX;
+          const topPx = offsetTop + (availableHeight - scaledH) / 2 - panY * extraY;
+          top.target.style.setProperty('left', left + 'px', 'important');
+          top.target.style.setProperty('top', topPx + 'px', 'important');
           top.target.style.setProperty('transform', 'scale(' + scale + ')', 'important');
         };
         fit();
@@ -120,7 +162,7 @@ html[data-time-casket-view] [data-time-casket-target] *{visibility:visible!impor
         return target ? enter(target.element, target.win) : false;
       } catch (_) { return false; }
     }
-    return {enter, enterGame, exit};
+    return {enter, enterGame, exit, setZoom};
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = createGameView;
   else root.createTimeCasketGameView = createGameView;

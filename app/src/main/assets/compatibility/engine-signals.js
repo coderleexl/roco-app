@@ -49,6 +49,7 @@
       const movie = new URL(api?.loadedConfig?.url, window.document.baseURI);
       if (movie.origin !== 'https://res.17roco.qq.com' || movie.pathname !== '/main.swf') return;
       api.traceObserver = message => {
+        if (window.__timeCasketPerf?.diagnostics === false) return;
         if (typeof message !== 'string') return;
         bump('traceMessages');
         const text = message.slice(0, 2000);
@@ -65,6 +66,7 @@
     const original = window.console?.[level];
     if (typeof original !== 'function') continue;
     window.console[level] = function (...args) {
+      if (window.__timeCasketPerf?.diagnostics === false) return Reflect.apply(original, window.console, args);
       try {
         // Never stringify objects, enumerate fields, or retain argument strings.
         const text = args.slice(0, 8).filter(value => typeof value === 'string').map(value => value.slice(0, 2000)).join(' ');

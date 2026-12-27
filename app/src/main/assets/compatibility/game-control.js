@@ -1,4 +1,4 @@
-/* Isolated world: native toolbar -> current game's public Ruffle reload API only. */
+/* Isolated world: native toolbar -> current game's public Ruffle reload/audio/perf APIs. */
 (function () {
   'use strict';
   const gameOrigin = window.location.origin === 'https://web2.17roco.qq.com';
@@ -12,6 +12,8 @@
   let lastReady;
   let lastSignals;
   let viewRequested = false, viewActive = false, viewFailed = false;
+  let desiredAudio = null;
+  let diagnosticsEnabled = true;
   const view = createTimeCasketGameView(window);
   function reportView(active) {
     if (active === viewActive) return;
@@ -28,10 +30,26 @@
         const url = api.loadedConfig?.url;
         if (typeof url !== 'string' || url.length > 4096) continue;
         const movie = new URL(url, document.baseURI);
-        if (movie.origin === 'https://res.17roco.qq.com' && movie.pathname === '/main.swf') return {api, element};
+        if (movie.origin === 'https://res.17roco.qq.com' && movie.pathname === '/main.swf') return {api, element: player};
       } catch (_) { /* A frame with no ready main movie is not a reload target. */ }
     }
     return null;
+  }
+  function applyAudio(api) {
+    if (!api || !desiredAudio) return;
+    try {
+      const targetVol = desiredAudio.muted ? 0 : desiredAudio.volume;
+      if (typeof api.volume === 'number' || 'volume' in api) api.volume = targetVol;
+    } catch (_) {}
+  }
+  function focusPlayer(target) {
+    if (!target) return;
+    try {
+      const el = target.element;
+      if (typeof el.focus === 'function') el.focus({preventScroll: true});
+      const canvas = el.shadowRoot?.querySelector?.('canvas');
+      if (canvas && typeof canvas.focus === 'function') canvas.focus({preventScroll: true});
+    } catch (_) {}
   }
   function send(message) { try { port.postMessage(message); } catch (_) {} }
   function publish() {
@@ -43,8 +61,12 @@
       if (!active && ready && !viewFailed) send({kind: 'game-view-failed'});
       viewFailed = !active && ready;
     } else { view.exit(); reportView(false); viewFailed = false; }
-    if (ready !== lastReady) { lastReady = ready; send({kind: 'ready', ready}); }
-    if (ready) {
+    if (ready !== lastReady) {
+      lastReady = ready;
+      send({kind: 'ready', ready});
+      if (ready) applyAudio(target.api);
+    }
+    if (ready && diagnosticsEnabled) {
       try {
         const raw = (window.wrappedJSObject || window).__timeCasketEngineSignals;
         if (!raw) return;
@@ -70,6 +92,41 @@
   port.onMessage.addListener(message => {
     if (message?.kind === 'game-view' && typeof message.enabled === 'boolean') {
       viewRequested = message.enabled; publish(); return;
+    }
+    if (message?.kind === 'view-zoom' && presentationOwner) {
+      if (typeof message.scale === 'number') {
+        view.setZoom?.(message.scale, typeof message.panX === 'number' ? message.panX : 0, typeof message.panY === 'number' ? message.panY : 0);
+      }
+      return;
+    }
+    if (message?.kind === 'audio' && gameOrigin) {
+      const muted = message.muted === true;
+      const vol = typeof message.volume === 'number' && Number.isFinite(message.volume)
+        ? Math.min(1, Math.max(0, message.volume)) : 1;
+      desiredAudio = {muted, volume: vol};
+      applyAudio(game()?.api);
+      return;
+    }
+    if (message?.kind === 'focus' && gameOrigin) {
+      focusPlayer(game());
+      return;
+    }
+    if (message?.kind === 'perf' && gameOrigin) {
+      const quality = ['low', 'medium', 'high'].includes(message.quality) ? message.quality : '';
+      const dprCap = [0, 1, 1.25, 1.5].includes(message.dprCap) ? message.dprCap : -1;
+      const diag = typeof message.diagnostics === 'boolean' ? message.diagnostics : undefined;
+      if (diag !== undefined) diagnosticsEnabled = diag;
+      try {
+        const pageWin = window.wrappedJSObject || window;
+        if (typeof pageWin.__timeCasketApplyPerf === 'function') {
+          pageWin.__timeCasketApplyPerf(quality, dprCap, diag);
+        }
+        const api = game()?.api;
+        if (quality && api && api.config) {
+          try { api.config.quality = quality; } catch (_) {}
+        }
+      } catch (_) {}
+      return;
     }
     if (message?.kind !== 'reload' || busy) return;
     const api = game()?.api;

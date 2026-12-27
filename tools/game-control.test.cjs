@@ -85,3 +85,22 @@ test('invalid presentation commands and failed page presentation never report fu
   const before=env.sent.length;env.tick();assert.equal(env.sent.length,before);
   env.events.pagehide();assert(env.exits>0);assert.equal(env.calls,0);
 });
+
+test('audio mute, focus, perf settings and diagnostics suppression work safely',()=>{
+  const env=install();
+  env.api.volume=1;
+  env.api.config={quality:'medium'};
+  let perfArgs=null;
+  env.window.__timeCasketApplyPerf=(q,d,diag)=>{perfArgs=[q,d,diag];};
+  env.request({kind:'audio',muted:true,volume:0.8});
+  assert.equal(env.api.volume,0);
+  env.request({kind:'audio',muted:false,volume:0.6});
+  assert.equal(env.api.volume,0.6);
+  env.request({kind:'perf',quality:'low',dprCap:1,diagnostics:false});
+  assert.deepEqual(perfArgs,['low',1,false]);
+  assert.equal(env.api.config.quality,'low');
+  env.window.__timeCasketEngineSignals={traceAttached:1};
+  const before=env.sent.length;
+  env.tick();
+  assert.equal(env.sent.length,before);
+});

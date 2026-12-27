@@ -8,9 +8,19 @@ import org.mozilla.geckoview.WebExtension
 /** Only restarts a ready main.swf in the selected session. Never falls back to a page reload. */
 class GameFrameController(private val log: DiagnosticLog) {
     private data class Frame(var ready: Boolean = false, var busy: Boolean = false, var gameView: Boolean = false, val signals: MutableMap<String, Int> = mutableMapOf())
-    private class Session(val feedback: (String) -> Unit, val presentation: (Boolean) -> Unit) {
+    private data class AudioSpec(val muted: Boolean, val volume: Float)
+    private data class PerfSpec(val quality: String, val dprCap: Double, val diagnostics: Boolean)
+    private data class ZoomSpec(val scale: Float, val panX: Float, val panY: Float)
+    private class Session(
+        val feedback: (String) -> Unit,
+        val presentation: (Boolean) -> Unit,
+        val readyChanged: (Boolean) -> Unit
+    ) {
         val frames = linkedMapOf<WebExtension.Port, Frame>()
         var gameViewRequested = false
+        var audio: AudioSpec? = null
+        var perf: PerfSpec? = null
+        var zoom: ZoomSpec = ZoomSpec(1f, 0f, 0f)
     }
     private val sessions = linkedMapOf<GeckoSession, Session>()
     private var extension: WebExtension? = null
@@ -19,8 +29,13 @@ class GameFrameController(private val log: DiagnosticLog) {
         extension = value
         sessions.keys.toList().forEach { bind(it, value) }
     }
-    fun attach(session: GeckoSession, presentation: (Boolean) -> Unit = {}, feedback: (String) -> Unit) {
-        sessions[session] = Session(feedback, presentation)
+    fun attach(
+        session: GeckoSession,
+        presentation: (Boolean) -> Unit = {},
+        readyChanged: (Boolean) -> Unit = {},
+        feedback: (String) -> Unit
+    ) {
+        sessions[session] = Session(feedback, presentation, readyChanged)
         extension?.let { bind(session, it) }
     }
     private fun bind(session: GeckoSession, extension: WebExtension) {
@@ -51,9 +66,16 @@ class GameFrameController(private val log: DiagnosticLog) {
                             }
                             "ready" -> {
                                 val ready = reloadAllowed && data.opt("ready") == true
-                                if (ready != frame.ready) log.record("game-frame-ready", number = if (ready) 1 else 0)
-                                frame.ready = ready
-                                if (ready && state.gameViewRequested) postGameView(port, true)
+                                if (ready != frame.ready) {
+                                    log.record("game-frame-ready", number = if (ready) 1 else 0)
+                                    frame.ready = ready
+                                    state.readyChanged(state.frames.values.any { it.ready })
+                                }
+                                if (ready) {
+                                    state.audio?.let { postAudio(port, it) }
+                                    state.perf?.let { postPerf(port, it) }
+                                    if (state.gameViewRequested) postGameView(port, true)
+                                }
                             }
                             "game-view-state" -> {
                                 val enabled = data.opt("enabled") as? Boolean ?: return
@@ -70,16 +92,20 @@ class GameFrameController(private val log: DiagnosticLog) {
                                 frame.busy = false
                                 val success = data.optString("kind") == "reloaded"
                                 log.record(if (success) "game-reloaded" else "game-reload-failed")
-                                state.feedback(if (success) "已重新启动游戏加载，请检查服务器列表" else "游戏重载未完成，请查看诊断")
+                                state.feedback(if (success) "已重新启动游戏加载" else "游戏重载未完成，请查看诊断")
                             }
                         }
                     }
                     override fun onDisconnect(port: WebExtension.Port) {
                         state.frames.remove(port)
                         state.presentation(state.frames.values.any { it.gameView })
+                        state.readyChanged(state.frames.values.any { it.ready })
                     }
                 })
                 if (state.gameViewRequested) postGameView(port, true)
+                state.audio?.let { postAudio(port, it) }
+                state.perf?.let { postPerf(port, it) }
+                if (state.zoom.scale > 1.001f) postZoom(port, state.zoom)
             }
         }, "time_casket_game_control")
     }
@@ -87,13 +113,63 @@ class GameFrameController(private val log: DiagnosticLog) {
         try { port.postMessage(JSONObject().put("kind", "game-view").put("enabled", enabled)) }
         catch (_: Exception) { log.record("game-view-unavailable") }
     }
+    private fun postAudio(port: WebExtension.Port, spec: AudioSpec) {
+        try { port.postMessage(JSONObject().put("kind", "audio").put("muted", spec.muted).put("volume", spec.volume.toDouble())) }
+        catch (_: Exception) {}
+    }
+    private fun postPerf(port: WebExtension.Port, spec: PerfSpec) {
+        try {
+            port.postMessage(
+                JSONObject()
+                    .put("kind", "perf")
+                    .put("quality", spec.quality)
+                    .put("dprCap", spec.dprCap)
+                    .put("diagnostics", spec.diagnostics)
+            )
+        } catch (_: Exception) {}
+    }
+    private fun postZoom(port: WebExtension.Port, spec: ZoomSpec) {
+        try {
+            port.postMessage(
+                JSONObject()
+                    .put("kind", "view-zoom")
+                    .put("scale", spec.scale.toDouble())
+                    .put("panX", spec.panX.toDouble())
+                    .put("panY", spec.panY.toDouble())
+            )
+        } catch (_: Exception) {}
+    }
     fun setGameView(session: GeckoSession, enabled: Boolean) {
         val state = sessions[session] ?: return
         state.gameViewRequested = enabled
         state.frames.keys.toList().forEach { postGameView(it, enabled) }
         if (!enabled) { state.frames.values.forEach { it.gameView = false }; state.presentation(false) }
     }
+    fun setAudio(session: GeckoSession, muted: Boolean, volume: Float) {
+        val state = sessions[session] ?: return
+        val spec = AudioSpec(muted, volume.coerceIn(0f, 1f))
+        state.audio = spec
+        state.frames.keys.toList().forEach { postAudio(it, spec) }
+    }
+    fun setPerformance(session: GeckoSession, quality: String, dprCap: Double, diagnostics: Boolean) {
+        val state = sessions[session] ?: return
+        val spec = PerfSpec(quality, dprCap, diagnostics)
+        state.perf = spec
+        state.frames.keys.toList().forEach { postPerf(it, spec) }
+    }
+    fun setZoom(session: GeckoSession, scale: Float, panX: Float, panY: Float) {
+        val state = sessions[session] ?: return
+        val spec = ZoomSpec(scale.coerceIn(1f, 3f), panX.coerceIn(-1f, 1f), panY.coerceIn(-1f, 1f))
+        state.zoom = spec
+        state.frames.keys.toList().forEach { postZoom(it, spec) }
+    }
+    fun focusGame(session: GeckoSession) {
+        val state = sessions[session] ?: return
+        val port = state.frames.entries.lastOrNull { it.value.ready }?.key ?: return
+        try { port.postMessage(JSONObject().put("kind", "focus")) } catch (_: Exception) {}
+    }
     fun isGameViewActive(session: GeckoSession) = sessions[session]?.frames?.values?.any { it.gameView } == true
+    fun isGameReady(session: GeckoSession) = sessions[session]?.frames?.values?.any { it.ready } == true
     fun reload(session: GeckoSession): Boolean {
         val state = sessions[session] ?: return false
         if (state.frames.values.any { it.busy }) return true

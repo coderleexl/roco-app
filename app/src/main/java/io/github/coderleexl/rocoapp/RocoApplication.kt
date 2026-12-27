@@ -1,6 +1,7 @@
 package io.github.coderleexl.rocoapp
 
 import android.app.Application
+import io.github.coderleexl.rocoapp.prefs.AppPreferences
 import org.json.JSONObject
 import org.json.JSONArray
 import org.mozilla.geckoview.GeckoRuntime
@@ -10,6 +11,7 @@ import org.mozilla.geckoview.WebExtension
 
 class RocoApplication : Application() {
     private val diagnosticFiles by lazy { DiagnosticFileStore(java.io.File(filesDir, "diagnostics")) }
+    val prefs by lazy { AppPreferences(this) }
     lateinit var runtime: GeckoRuntime
         private set
     val log = DiagnosticLog { category, number ->
@@ -19,16 +21,17 @@ class RocoApplication : Application() {
         }
     }
     val gameFrames = GameFrameController(log)
-    var ruffleState = "正在安装 Ruffle"
+    var ruffleState = "正在准备 Ruffle 引擎"
         private set
     var ruffleReady = false
         private set
     var compatibilityReady = false
         private set
-    var compatibilityState = "正在准备资源兼容扩展"
+    var compatibilityState = "正在准备兼容环境"
         private set
     var diagnosticReady = false
         private set
+    private var diagnosticsInstallRequested = false
     val probe by lazy { LocalProbeServer(
         audioScript = { assets.open("probe/audio.js").use { it.readBytes() } },
         viewAsset = { path -> assets.open(path).use { it.readBytes() } },
@@ -53,7 +56,7 @@ class RocoApplication : Application() {
                     gameFrames.install(extension)
                     // Trigger loopback startup now; the background retries until it is ready.
                     socketBridge
-                    compatibilityState = "正在准备官方游戏连接"
+                    compatibilityState = "正在连接官方服务"
                     extension.setMessageDelegate(object : WebExtension.MessageDelegate {
                         override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
                             if (sender.webExtension.id != "compatibility@roco.local" || sender.session != null) {
@@ -72,7 +75,7 @@ class RocoApplication : Application() {
                                 }
                                 "ready" -> {
                                     compatibilityReady = true
-                                    compatibilityState = "静态资源兼容和官方目录连接已启用"
+                                    compatibilityState = "兼容环境已就绪"
                                     log.record("compatibility-installed")
                                 }
                                 "failed" -> { compatibilityState = "官方游戏连接初始化失败"; log.record("socket-init-failed") }
@@ -90,10 +93,10 @@ class RocoApplication : Application() {
             runtime.webExtensionController.ensureBuiltIn("resource://android/assets/ruffle/", build.getString("id"))
                 .accept({ extension ->
                     ruffleReady = extension != null
-                    ruffleState = if (ruffleReady) "Ruffle ${build.getString("version")} 已安装；游戏兼容性待验证" else "Ruffle 安装失败，请查看调试器"
+                    ruffleState = if (ruffleReady) "Ruffle ${build.getString("version")} 就绪" else "Ruffle 安装失败"
                     log.record(if (ruffleReady) "ruffle-installed" else "ruffle-install-failed")
                 }, { error ->
-                    ruffleState = "Ruffle 安装失败，请查看调试器"
+                    ruffleState = "Ruffle 安装失败"
                     log.record("ruffle-install-failed", number = (error as? WebExtension.InstallException)?.code ?: 0)
                     if (BuildConfig.DEBUG) android.util.Log.e("RocoExtension", "Bundled Ruffle installation failed", error)
                 })
@@ -101,11 +104,21 @@ class RocoApplication : Application() {
             ruffleState = "缺少或损坏的 Ruffle 资源"
             log.record("ruffle-assets-failed")
         }
+        // In Release builds, skip webRequest diagnostic IPC spam unless explicitly enabled by user.
+        if (BuildConfig.DEBUG || prefs.state.value.diagnosticsEnabled) {
+            ensureDiagnosticsInstalled()
+        }
+    }
+
+    fun ensureDiagnosticsInstalled() {
+        if (diagnosticsInstallRequested || !::runtime.isInitialized) return
+        diagnosticsInstallRequested = true
         runtime.webExtensionController.ensureBuiltIn("resource://android/assets/diagnostics/", "diagnostics@roco.local")
             .accept({ extension ->
                 extension?.setMessageDelegate(object : WebExtension.MessageDelegate {
                     override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
                         if (sender.webExtension.id != "diagnostics@roco.local") return null
+                        if (!BuildConfig.DEBUG && !prefs.state.value.diagnosticsEnabled) return null
                         val data = message as? JSONObject ?: return null
                         if (data.optString("kind") == "request") {
                             log.record("request", data.optString("url"), data.optInt("status"))

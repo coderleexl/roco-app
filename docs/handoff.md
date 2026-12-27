@@ -1,4 +1,30 @@
-# 开发交接（2026-10-18）
+# 开发交接（2026-12-27）
+
+## 2026-12-27：Android 0.2.0 沉浸交互重构、虚拟手柄/鼠标、Flash 性能优化与包体瘦身
+
+- **版本**：`0.2.0` / `versionCode 29`（保留原 `applicationId = io.github.coderleexl.rocoapp`）。
+- **解耦架构**：新增引擎无关 `host/GameHost.kt`、`host/GeckoGameHost.kt`、`host/MemoryMonitor.kt` 与 `prefs/AppPreferences.kt`，将 UI 和操控层与 GeckoView 解耦，同时 100% 保留 `MainActivity` 给 `BrowserSmokeTest` 使用的探针入口与公开属性（`probeMode` 保持无遮挡直出）。
+- **Flyme / iOS 风格 Compose 交互壳（`ui/`）**：
+  - 深空暗色启动主题（`#0B0C10`）+ 冷启动遮罩 + 挖孔屏 `SHORT_EDGES` + 屏幕常亮 + 防重建 `configChanges`。
+  - 边缘极简呼出竖条 + 弹簧展开毛玻璃控制中心（2×2 磁贴：虚拟手柄/虚拟鼠标/游戏声音/屏幕常亮 + 音量滑块 + 热重载/打字/缩放/键位编辑 + 画质/渲染倍率分段开关 + 设置与脱敏诊断页）。
+  - 黑边掌机玻璃虚拟手柄（8 向十字键支持方向键 / WASD、空格/确认/Esc/Z/X、多点触控、线性触感震动、支持拖拽编辑布局与透明度/大小持久化，走 `GeckoView` 原生 `KeyEvent` + `main.swf` 自动聚焦）。
+  - 虚拟鼠标触控板模式（真实 `SOURCE_MOUSE` `ACTION_HOVER_MOVE` 触发技能/道具悬停说明，单点左键、按住拖拽、双指右键与滚轮）+ 悬浮安全中文输入条 + 画面缩放/平移栏 + 动态胶囊提示。
+- **Flash 流畅度与显存优化**：
+  - `player-options.js`：游戏页默认均衡画质（`medium`）与 `1.5x` 渲染 DPR 上限（避免桌面 UA 绕过 Ruffle 移动端降质并防止 3x 手机高分辨率 + 4x MSAA 撑爆显存），支持通过控制中心切换画质（低/中/高）与倍率（1.0x/1.5x/原生）。
+  - `game-view.js`：缓存 `fit()` 几何签名避免 500ms 轮询重复写样式；进入 `main.swf` 后自动 `suspend()` 官网外围装饰 Flash 并在退出时恢复；新增缩放/平移支持。
+  - `game-control.js` / `engine-signals.js` / `RocoApplication.kt`：支持实时零重载静音/音量调节、`focus()` 与性能配置同步；Release 默认关闭 `diagnostics@roco.local` 跨进程抓包和 `trace`/`console` 正则扫描（可在设置中手动开启）。
+- **包体积瘦身与 CI 同步**：
+  - Release 仅打 `arm64-v8a`（Debug 保留 `arm64-v8a` + `x86_64` 供 CI 模拟器回归）、启用 `jniLibs.useLegacyPackaging = true` 压缩 `.so`、开启 R8 代码/资源裁剪（`app/proguard-rules.pro`）。
+  - `android-release.yml` 改为从 `app/build.gradle.kts` 动态读取 `versionName`，新增 `docs/releases/0.2.0.md`。
+- **本地已验证证据**：
+  - Node 边界测试 **76/76 通过**；Python 引擎归档测试 **6/6 通过**；iOS 桥接测试 **7/7 通过**；JVM 单元测试 **18/18 通过**。
+  - Gradle `testDebugUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease` 全部通过（0 error）。
+  - 实测产物体积：
+    - Release 未签名 APK：`102,935,100` 字节（**98.17 MB**，较 0.1.27 的 388.15 MB 缩减 **74.7%**；`native-code: arm64-v8a`；R8 后 `classes.dex` 仅 2.19 MB；`DEBUG = false`；`zipalign -c -P 16 4` 通过；`verify_ruffle_apk.py` 逐字节通过），SHA256 `d5632b8c44bcf4bbd2edb9b2cdc6916b4c7173fd23907700531216651c8c905c`。
+    - Debug APK：`210,441,498` 字节（**200.69 MB**，`verify_ruffle_apk.py` 逐字节通过），SHA256 `3d73bf48709f6d24af3c2a7a08584fe7444d9cc88da8c267562f50b4582703cc`。
+- **未验证项（不得当成已通过）**：
+  - 本次无真机连接，尚未在魅族 21 真机验收：Compose 交互壳实际手感、黑边虚拟手柄在小游戏中的按键响应、虚拟鼠标悬停/拖拽、中文悬浮输入条、新画质/DPR 上限下的实际帧率与战斗 PSS 内存变化、PP 药水图标/恢复、部分活动报错与背景音乐。
+  - GitHub Actions 远端 8 项模拟器 smoke test 及云端 Release 构建待本次推送 `main` 后验证。
 
 ## 2026-11-18：Android 新长期签名
 

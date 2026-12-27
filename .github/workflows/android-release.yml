@@ -18,10 +18,24 @@ jobs:
     timeout-minutes: 35
     outputs:
       signed: ${{ steps.signing.outputs.available }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Read Android version
+        id: meta
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          text = Path('app/build.gradle.kts').read_text(encoding='utf-8')
+          m = re.search(r'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"', text)
+          assert m, 'versionName not found in app/build.gradle.kts'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('version=' + m.group(1) + '\n')
+          print('Android version:', m.group(1))
+          PY
       - name: Detect whether long-term signing is configured
         id: signing
         env:
@@ -69,13 +83,13 @@ jobs:
           python3 tools/sign_android_release.py \
             --tools "$ANDROID_HOME/build-tools/36.0.0" \
             --input app/build/outputs/apk/release/app-release-unsigned.apk \
-            --output release-assets/time-casket-0.1.27-release.apk \
+            --output "release-assets/time-casket-${{ steps.meta.outputs.version }}-release.apk" \
             --expected-cert e93924f77e71d2703b86d3c9ed4f6a0b89db0d09f059abf9c586facced80c40c
       - name: Prepare explicitly unsigned APK when signing is not configured
         if: steps.signing.outputs.available != 'true'
         run: |
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/app-release-unsigned.apk release-assets/time-casket-0.1.27-release-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/time-casket-${{ steps.meta.outputs.version }}-release-unsigned.apk"
           printf '%s\n' 'This APK was compiled by GitHub Actions but is UNSIGNED and cannot be installed before signing. Configure ANDROID_RELEASE_SIGNING_JSON to sign and publish.' > release-assets/UNSIGNED.txt
       - name: Verify packaged resources and Release flags
         run: |
@@ -119,11 +133,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=android-v0.1.27-release.1
+          tag="android-v${{ needs.build.outputs.version }}-release.1"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo 'Existing release will not be overwritten.'
             exit 1
           fi
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
-            --title '时光匣 Android 0.1.27（Release，新长期签名）' \
+            --title "时光匣 Android ${{ needs.build.outputs.version }}（Release，新长期签名）" \
             --notes-file docs/android-release-notes.md release-assets/*

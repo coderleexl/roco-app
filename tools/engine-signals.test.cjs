@@ -96,3 +96,16 @@ test('fixed script error and missing-font categories are observed in both traces
   api.traceObserver('Error #10101 SECRET');assert.equal(state.undefinedAccessErrors,1);
   assert(!JSON.stringify(state).includes('SECRET'));
 });
+
+test('disabled diagnostics flag bypasses trace and console classification overhead',()=>{
+  const {window,events}=install('https://web2.17roco.qq.com/game');
+  window.__timeCasketPerf={diagnostics:false};
+  const api={loadedConfig:{url:'https://res.17roco.qq.com/main.swf'}};
+  events.loadedmetadata({target:{matches:()=>true,ruffle:()=>api}});
+  api.traceObserver('IOErrorEvent https://res.17roco.qq.com/a.swf');
+  window.console.error('AVM2 error Error #2032');
+  const state=window.__timeCasketEngineSignals;
+  assert.equal(state.traceMessages,0);
+  assert.equal(state.ioErrors,0);
+  assert.equal(state.scriptErrors,0);
+});

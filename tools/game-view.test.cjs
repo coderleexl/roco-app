@@ -121,3 +121,24 @@ test('a partial failure restores prior attributes and does not leave the page hi
   assert.equal(f.gameDoc.documentElement.getAttribute('data-time-casket-view'),null);
   assert.equal(f.frame.getAttribute('data-time-casket-target'),null);
 });
+
+test('identical viewport ticks skip redundant style writes, zoom adjusts scale, and decorative outer players suspend',()=>{
+  const f=fixture();
+  let writes=0;
+  const origSet=f.frame.style.setProperty.bind(f.frame.style);
+  f.frame.style.setProperty=(n,v,p)=>{writes++;return origSet(n,v,p);};
+  let suspended=0,resumed=0;
+  const deco={ruffle:()=>({isPlaying:true,suspend(){suspended++;},resume(){resumed++;}})};
+  f.topDoc.querySelectorAll=()=>[deco];
+  const view=create(f.win);
+  assert.equal(view.enter(f.player),true);
+  assert.equal(suspended,1);
+  const afterEnter=writes;
+  assert.equal(view.enter(f.player),true);
+  assert.equal(writes,afterEnter);
+  view.setZoom(2,0.5,-0.5);
+  assert.equal(f.frame.style.values.transform,'scale(4)');
+  assert(writes>afterEnter);
+  view.exit();
+  assert.equal(resumed,1);
+});
