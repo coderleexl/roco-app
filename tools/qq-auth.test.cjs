@@ -34,6 +34,8 @@ test('QQ mobile navigator shim applies only on exact QQ OAuth origins and manife
   const ok = installQqMobileNavigator({ location: { href: 'https://graph.qq.com/oauth2.0/authorize' }, navigator: nav });
   assert.equal(ok, true);
   assert.equal(nav.userAgent, MOBILE_UA);
+  assert(!MOBILE_UA.includes('Chrome'), 'Mobile UA must avoid Chrome to prevent googlechrome:// callback hijack');
+  assert(MOBILE_UA.includes('Android') && MOBILE_UA.includes('Firefox'));
   assert.equal(nav.platform, 'Linux armv81');
   assert.equal(nav.maxTouchPoints, 5);
 

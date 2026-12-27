@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -494,8 +493,9 @@ class GeckoGameHost(
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 val scheme = Uri.parse(request.uri).scheme?.lowercase()
                 if (scheme !in setOf("https", "http", "about", "resource", "data", "blob")) {
-                    val sourceUrl = request.triggerUri ?: sessionUrls[session]
-                    when (QqAuthPolicy.decideExternalLaunch(request.uri, sourceUrl, currentSettings.qqMobileAuth)) {
+                    val trustedSource = listOfNotNull(request.triggerUri, sessionUrls[session])
+                        .firstOrNull { QqAuthPolicy.isTrustedAuthSource(it) }
+                    when (QqAuthPolicy.decideExternalLaunch(request.uri, trustedSource, currentSettings.qqMobileAuth)) {
                         QqLaunchDecision.ALLOW_DIRECT -> {
                             launchExternalQq(Uri.parse(request.uri), isIntentUri = false, rawUri = request.uri)
                             return GeckoResult.fromValue(AllowOrDeny.DENY)
@@ -698,7 +698,7 @@ class GeckoGameHost(
 
     private fun launchExternalQq(directUri: Uri?, isIntentUri: Boolean, rawUri: String) {
         try {
-            val intent = if (isIntentUri) {
+            val baseIntent = if (isIntentUri) {
                 val parsed = Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME)
                 parsed.selector = null
                 parsed.component = null
@@ -707,27 +707,56 @@ class GeckoGameHost(
                     return
                 }
                 parsed.action = Intent.ACTION_VIEW
-                parsed.addCategory(Intent.CATEGORY_BROWSABLE)
                 parsed
             } else {
-                Intent(Intent.ACTION_VIEW, directUri).addCategory(Intent.CATEGORY_BROWSABLE)
+                Intent(Intent.ACTION_VIEW, directUri)
             }
+            // Keep Mobile QQ in the same task flow (no NEW_TASK) so confirming returns cleanly.
+            baseIntent.flags = baseIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+
             val pm = activity.packageManager
-            val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                .ifEmpty { pm.queryIntentActivities(intent, 0) }
-            val matchedPackages = resolved.mapNotNull { it.activityInfo?.packageName }.toSet()
-            val targetPackage = QqAuthPolicy.ALLOWED_QQ_PACKAGES.firstOrNull { it in matchedPackages }
-            if (targetPackage == null) {
+            val preferred = baseIntent.`package`
+            val candidates = if (preferred != null && preferred in QqAuthPolicy.ALLOWED_QQ_PACKAGES) {
+                listOf(preferred)
+            } else {
+                QqAuthPolicy.ALLOWED_QQ_PACKAGES
+            }
+
+            // First try explicit resolution without requiring CATEGORY_BROWSABLE
+            for (pkg in candidates) {
+                val candidate = Intent(baseIntent).setPackage(pkg)
+                val matches = pm.queryIntentActivities(candidate, 0)
+                if (matches.isNotEmpty()) {
+                    activity.startActivity(candidate)
+                    app.log.record("qq-auth-launch")
+                    if (!probeMode) onToastPill("正在唤起手机 QQ 授权…")
+                    return
+                }
+            }
+
+            // Fallback: if package is installed on strict ROMs where queryIntentActivities is filtered
+            var anyInstalled = false
+            for (pkg in candidates) {
+                val installed = runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                if (!installed) continue
+                anyInstalled = true
+                try {
+                    activity.startActivity(Intent(baseIntent).setPackage(pkg))
+                    app.log.record("qq-auth-launch")
+                    if (!probeMode) onToastPill("正在唤起手机 QQ 授权…")
+                    return
+                } catch (_: android.content.ActivityNotFoundException) {
+                    // Try next allowed package
+                }
+            }
+
+            if (anyInstalled) {
+                app.log.record("qq-auth-no-handler")
+                if (!probeMode) onToastPill("当前手机 QQ 版本未响应授权深链，可尝试网页账密或扫码")
+            } else {
                 app.log.record("qq-auth-missing")
                 if (!probeMode) onToastPill("未检测到手机 QQ / TIM，请用网页账密或扫码登录")
-                return
             }
-            intent.setPackage(targetPackage)
-            // Keep Mobile QQ in the same task flow (no NEW_TASK) so confirming returns cleanly.
-            intent.flags = intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
-            activity.startActivity(intent)
-            app.log.record("qq-auth-launch")
-            if (!probeMode) onToastPill("正在唤起手机 QQ 授权…")
         } catch (_: Exception) {
             app.log.record("qq-auth-failed")
             if (!probeMode) onToastPill("唤起手机 QQ 失败，可使用网页账密或扫码")

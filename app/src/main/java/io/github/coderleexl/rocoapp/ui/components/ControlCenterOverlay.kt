@@ -266,7 +266,7 @@ fun ControlCenterDrawer(
                 ) {
                     ControlTile(
                         icon = TcIcons.Gamepad,
-                        title = "虚拟手柄",
+                        title = "键盘按键",
                         subtitle = settings.gamepadPreset.label,
                         active = settings.gamepadPreset != GamepadPreset.HIDDEN,
                         onClick = { tick(); onCycleGamepad() },

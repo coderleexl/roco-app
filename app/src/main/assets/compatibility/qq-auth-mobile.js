@@ -9,7 +9,7 @@
     'ptlogin2.qq.com',
     'openmobile.qq.com'
   ]);
-  const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+  const MOBILE_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0';
 
   function installQqMobileNavigator(win) {
     try {

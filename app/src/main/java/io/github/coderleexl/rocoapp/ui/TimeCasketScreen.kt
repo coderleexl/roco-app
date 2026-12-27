@@ -184,7 +184,7 @@ fun TimeCasketScreen(
                     val order = GamepadPreset.entries
                     val next = order[(order.indexOf(settings.gamepadPreset) + 1) % order.size]
                     prefs.update { it.copy(gamepadPreset = next) }
-                    onShowPill("手柄模式：${next.label}")
+                    onShowPill("按键模式：${next.label}")
                 },
                 onToggleMouse = {
                     val next = if (settings.controlMode == ControlMode.MOUSE) ControlMode.TOUCH else ControlMode.MOUSE

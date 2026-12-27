@@ -10,8 +10,8 @@ import java.util.Locale
 enum class ControlMode { TOUCH, MOUSE }
 
 enum class GamepadPreset(val label: String) {
-    SIDEBAR_MINIGAME("小游戏手柄"),
-    COMPACT_COMBAT("极简战斗"),
+    SIDEBAR_MINIGAME("键盘按键"),
+    COMPACT_COMBAT("极简快捷"),
     HIDDEN("隐藏按键")
 }
 

@@ -3,7 +3,6 @@ package io.github.coderleexl.rocoapp.ui.components
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,14 +12,15 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -41,10 +41,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -61,28 +57,13 @@ import io.github.coderleexl.rocoapp.prefs.KeyPosition
 import io.github.coderleexl.rocoapp.ui.theme.TcColors
 import io.github.coderleexl.rocoapp.ui.theme.TcMotion
 import io.github.coderleexl.rocoapp.ui.theme.frostedGlass
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private data class VirtualKeySpec(
-    val id: String,
-    val label: String,
-    val subLabel: String = "",
-    val keyCode: Int,
-    val defaultX: Float,
-    val defaultY: Float,
-    val sizeDp: Float
-)
-
-private val minigameRightKeys = listOf(
-    VirtualKeySpec("space", "空格", "SPC", KeyEvent.KEYCODE_SPACE, 0.925f, 0.66f, 64f),
-    VirtualKeySpec("enter", "确认", "ENT", KeyEvent.KEYCODE_ENTER, 0.925f, 0.41f, 50f),
-    VirtualKeySpec("esc", "Esc", "", KeyEvent.KEYCODE_ESCAPE, 0.925f, 0.21f, 42f),
-    VirtualKeySpec("key_z", "Z", "", KeyEvent.KEYCODE_Z, 0.855f, 0.78f, 44f),
-    VirtualKeySpec("key_x", "X", "", KeyEvent.KEYCODE_X, 0.855f, 0.56f, 44f)
-)
-
+/**
+ * Clean desktop-keyboard style frosted glass overlay designed for Roco Kingdom:
+ * - Left: inverted-T arrow keycap cluster (Up / Left Down Right, or W / A S D)
+ * - Right: wide Space keycap + compact Enter keycap (no console Z/X/Esc clutter)
+ */
 @Composable
 fun VirtualGamepadOverlay(
     settings: AppSettings,
@@ -106,7 +87,7 @@ fun VirtualGamepadOverlay(
 
     val view = LocalView.current
     val density = LocalDensity.current
-    val opacity = if (editMode) 0.92f else settings.gamepadOpacity
+    val opacity = if (editMode) 0.94f else settings.gamepadOpacity
     val scale = settings.gamepadScale
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -122,19 +103,26 @@ fun VirtualGamepadOverlay(
         }
 
         if (settings.gamepadPreset == GamepadPreset.SIDEBAR_MINIGAME) {
-            val dpadPos = settings.customPositions["dpad"] ?: KeyPosition(0.085f, 0.58f)
-            val dpadSize = (116f * scale).dp
+            // Left inverted-T arrow keyboard cluster
+            val arrowsPos = settings.customPositions["arrows"] ?: KeyPosition(0.11f, 0.72f)
+            val keyDp = 42f * scale
+            val gapDp = 5f * scale
+            val clusterW = (keyDp * 3f + gapDp * 2f).dp
+            val clusterH = (keyDp * 2f + gapDp).dp
+
             DraggableOverlaySlot(
-                id = "dpad",
-                position = dpadPos,
-                size = dpadSize,
+                id = "arrows",
+                position = arrowsPos,
+                slotWidth = clusterW,
+                slotHeight = clusterH,
                 containerWidthPx = widthPx,
                 containerHeightPx = heightPx,
                 editMode = editMode,
                 onDragged = onUpdatePosition
             ) {
-                GlassDPad(
-                    size = dpadSize,
+                KeyboardArrowCluster(
+                    keySize = keyDp.dp,
+                    gap = gapDp.dp,
                     opacity = opacity,
                     editMode = editMode,
                     scheme = settings.directionScheme,
@@ -146,42 +134,75 @@ fun VirtualGamepadOverlay(
                 )
             }
 
-            minigameRightKeys.forEach { spec ->
-                val pos = settings.customPositions[spec.id] ?: KeyPosition(spec.defaultX, spec.defaultY)
-                val btnSize = (spec.sizeDp * scale).dp
-                DraggableOverlaySlot(
-                    id = spec.id,
-                    position = pos,
-                    size = btnSize,
-                    containerWidthPx = widthPx,
-                    containerHeightPx = heightPx,
+            // Right primary wide Space keycap
+            val spacePos = settings.customPositions["space"] ?: KeyPosition(0.90f, 0.76f)
+            val spaceW = (92f * scale).dp
+            val spaceH = (48f * scale).dp
+            DraggableOverlaySlot(
+                id = "space",
+                position = spacePos,
+                slotWidth = spaceW,
+                slotHeight = spaceH,
+                containerWidthPx = widthPx,
+                containerHeightPx = heightPx,
+                editMode = editMode,
+                onDragged = onUpdatePosition
+            ) {
+                GlassKeycapButton(
+                    label = "空格",
+                    subLabel = "SPACE",
+                    width = spaceW,
+                    height = spaceH,
+                    opacity = opacity,
                     editMode = editMode,
-                    onDragged = onUpdatePosition
-                ) {
-                    GlassActionButton(
-                        label = spec.label,
-                        size = btnSize,
-                        opacity = opacity,
-                        editMode = editMode,
-                        hapticsEnabled = settings.hapticsEnabled,
-                        onPressChange = { pressed ->
-                            if (pressed && settings.hapticsEnabled) {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            }
-                            onSendKey(spec.keyCode, pressed)
+                    hapticsEnabled = settings.hapticsEnabled,
+                    onPressChange = { pressed ->
+                        if (pressed && settings.hapticsEnabled) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         }
-                    )
-                }
+                        onSendKey(KeyEvent.KEYCODE_SPACE, pressed)
+                    }
+                )
+            }
+
+            // Optional compact Enter keycap right above Space
+            val enterPos = settings.customPositions["enter"] ?: KeyPosition(0.90f, 0.56f)
+            val enterW = (72f * scale).dp
+            val enterH = (38f * scale).dp
+            DraggableOverlaySlot(
+                id = "enter",
+                position = enterPos,
+                slotWidth = enterW,
+                slotHeight = enterH,
+                containerWidthPx = widthPx,
+                containerHeightPx = heightPx,
+                editMode = editMode,
+                onDragged = onUpdatePosition
+            ) {
+                GlassKeycapButton(
+                    label = "回车",
+                    subLabel = "",
+                    width = enterW,
+                    height = enterH,
+                    opacity = opacity,
+                    editMode = editMode,
+                    hapticsEnabled = settings.hapticsEnabled,
+                    onPressChange = { pressed ->
+                        if (pressed && settings.hapticsEnabled) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        }
+                        onSendKey(KeyEvent.KEYCODE_ENTER, pressed)
+                    }
+                )
             }
         } else if (settings.gamepadPreset == GamepadPreset.COMPACT_COMBAT && !editMode) {
-            // Ultra-minimal right black-bar quick pills for combat without clutter
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 8.dp)
                     .alpha(opacity)
             ) {
-                androidx.compose.foundation.layout.Column(
+                Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -234,7 +255,8 @@ fun VirtualGamepadOverlay(
 private fun DraggableOverlaySlot(
     id: String,
     position: KeyPosition,
-    size: Dp,
+    slotWidth: Dp,
+    slotHeight: Dp,
     containerWidthPx: Float,
     containerHeightPx: Float,
     editMode: Boolean,
@@ -242,27 +264,28 @@ private fun DraggableOverlaySlot(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val sizePx = with(density) { size.toPx() }
+    val wPx = with(density) { slotWidth.toPx() }
+    val hPx = with(density) { slotHeight.toPx() }
     var dragX by remember(id, position.xFraction) { mutableFloatStateOf(position.xFraction * containerWidthPx) }
     var dragY by remember(id, position.yFraction) { mutableFloatStateOf(position.yFraction * containerHeightPx) }
 
-    val xOffset = (dragX - sizePx / 2f).roundToInt().coerceIn(0, (containerWidthPx - sizePx).roundToInt().coerceAtLeast(0))
-    val yOffset = (dragY - sizePx / 2f).roundToInt().coerceIn(0, (containerHeightPx - sizePx).roundToInt().coerceAtLeast(0))
+    val xOffset = (dragX - wPx / 2f).roundToInt().coerceIn(0, (containerWidthPx - wPx).roundToInt().coerceAtLeast(0))
+    val yOffset = (dragY - hPx / 2f).roundToInt().coerceIn(0, (containerHeightPx - hPx).roundToInt().coerceAtLeast(0))
 
     Box(
         modifier = Modifier
             .offset { IntOffset(xOffset, yOffset) }
-            .size(size)
+            .size(width = slotWidth, height = slotHeight)
             .then(
                 if (editMode) {
                     Modifier
-                        .border(1.2.dp, TcColors.AccentBlueBright, CircleShape)
+                        .border(1.2.dp, TcColors.AccentBlueBright, RoundedCornerShape(14.dp))
                         .pointerInput(id, containerWidthPx, containerHeightPx) {
                             detectDragGestures(
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    dragX = (dragX + dragAmount.x).coerceIn(sizePx * 0.4f, containerWidthPx - sizePx * 0.4f)
-                                    dragY = (dragY + dragAmount.y).coerceIn(sizePx * 0.4f, containerHeightPx - sizePx * 0.4f)
+                                    dragX = (dragX + dragAmount.x).coerceIn(wPx * 0.4f, containerWidthPx - wPx * 0.4f)
+                                    dragY = (dragY + dragAmount.y).coerceIn(hPx * 0.4f, containerHeightPx - hPx * 0.4f)
                                 },
                                 onDragEnd = {
                                     onDragged(
@@ -285,9 +308,14 @@ private fun DraggableOverlaySlot(
     }
 }
 
+/**
+ * Inverted-T keyboard arrow cluster supporting both single-key tap and smooth
+ * thumb slide across Up / Down / Left / Right (plus diagonals).
+ */
 @Composable
-private fun GlassDPad(
-    size: Dp,
+private fun KeyboardArrowCluster(
+    keySize: Dp,
+    gap: Dp,
     opacity: Float,
     editMode: Boolean,
     scheme: DirectionScheme,
@@ -296,54 +324,46 @@ private fun GlassDPad(
 ) {
     val view = LocalView.current
     var activeKeys by remember { mutableStateOf(emptySet<Int>()) }
-    var thumbOffset by remember { mutableStateOf(Offset.Zero) }
 
     val upCode = if (scheme == DirectionScheme.WASD) KeyEvent.KEYCODE_W else KeyEvent.KEYCODE_DPAD_UP
     val downCode = if (scheme == DirectionScheme.WASD) KeyEvent.KEYCODE_S else KeyEvent.KEYCODE_DPAD_DOWN
     val leftCode = if (scheme == DirectionScheme.WASD) KeyEvent.KEYCODE_A else KeyEvent.KEYCODE_DPAD_LEFT
     val rightCode = if (scheme == DirectionScheme.WASD) KeyEvent.KEYCODE_D else KeyEvent.KEYCODE_DPAD_RIGHT
 
-    fun resolveKeys(dx: Float, dy: Float, radius: Float): Set<Int> {
-        val dist = hypot(dx, dy)
-        if (dist < radius * 0.2f) return emptySet()
-        val nx = dx / dist
-        val ny = dy / dist
-        val result = mutableSetOf<Int>()
-        if (nx < -0.38f) result += leftCode
-        if (nx > 0.38f) result += rightCode
-        if (ny < -0.38f) result += upCode
-        if (ny > 0.38f) result += downCode
-        return result
+    val upLabel = if (scheme == DirectionScheme.WASD) "W" else "↑"
+    val downLabel = if (scheme == DirectionScheme.WASD) "S" else "↓"
+    val leftLabel = if (scheme == DirectionScheme.WASD) "A" else "←"
+    val rightLabel = if (scheme == DirectionScheme.WASD) "D" else "→"
+
+    fun resolveKeys(pos: Offset, width: Float, height: Float): Set<Int> {
+        val colW = width / 3f
+        val rowH = height / 2f
+        val col = (pos.x / colW).toInt().coerceIn(0, 2)
+        val row = (pos.y / rowH).toInt().coerceIn(0, 1)
+        return when {
+            row == 0 && col == 1 -> setOf(upCode)
+            row == 0 && col == 0 -> setOf(upCode, leftCode)
+            row == 0 && col == 2 -> setOf(upCode, rightCode)
+            row == 1 && col == 0 -> setOf(leftCode)
+            row == 1 && col == 1 -> setOf(downCode)
+            row == 1 && col == 2 -> setOf(rightCode)
+            else -> emptySet()
+        }
     }
 
     Box(
         modifier = Modifier
-            .size(size)
+            .fillMaxSize()
             .alpha(opacity)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    listOf(Color(0x521F2330), Color(0x8A101218))
-                )
-            )
-            .border(1.dp, if (activeKeys.isNotEmpty()) TcColors.AccentBlueBright else TcColors.GlassBorderStrong, CircleShape)
             .then(
                 if (!editMode) {
                     Modifier.pointerInput(scheme, hapticsEnabled) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
-                            val cx = this.size.width / 2f
-                            val cy = this.size.height / 2f
-                            val maxR = cx * 0.72f
 
                             fun update(pos: Offset) {
-                                val dx = pos.x - cx
-                                val dy = pos.y - cy
-                                val dist = hypot(dx, dy).coerceAtLeast(0.001f)
-                                val clamped = dist.coerceAtMost(maxR)
-                                thumbOffset = Offset(dx / dist * clamped, dy / dist * clamped)
-                                val next = resolveKeys(dx, dy, cx)
+                                val next = resolveKeys(pos, size.width.toFloat(), size.height.toFloat())
                                 if (next != activeKeys) {
                                     if (hapticsEnabled && next.isNotEmpty()) {
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -367,7 +387,6 @@ private fun GlassDPad(
                             }
                             val prev = activeKeys
                             activeKeys = emptySet()
-                            thumbOffset = Offset.Zero
                             if (prev.isNotEmpty()) onDirectionKeys(emptySet(), prev)
                         }
                     }
@@ -376,60 +395,72 @@ private fun GlassDPad(
                 }
             )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val r = this.size.minDimension / 2f
-
-            // Subtle cross guide
-            val guideColor = Color(0x28FFFFFF)
-            drawLine(guideColor, Offset(cx, r * 0.26f), Offset(cx, this.size.height - r * 0.26f), strokeWidth = 1.2f)
-            drawLine(guideColor, Offset(r * 0.26f, cy), Offset(this.size.width - r * 0.26f, cy), strokeWidth = 1.2f)
-
-            // Crisp directional chevrons
-            fun chevron(center: Offset, dirX: Float, dirY: Float, active: Boolean) {
-                val color = if (active) TcColors.AccentBlueBright else Color(0xB8F5F7FA)
-                val s = r * 0.13f
-                val path = Path().apply {
-                    if (abs(dirY) > 0f) {
-                        moveTo(center.x - s, center.y - dirY * s * 0.45f)
-                        lineTo(center.x, center.y + dirY * s * 0.55f)
-                        lineTo(center.x + s, center.y - dirY * s * 0.45f)
-                    } else {
-                        moveTo(center.x - dirX * s * 0.45f, center.y - s)
-                        lineTo(center.x + dirX * s * 0.55f, center.y)
-                        lineTo(center.x - dirX * s * 0.45f, center.y + s)
-                    }
-                }
-                drawPath(path, color = color, style = Stroke(width = if (active) 3.6f else 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Top row: centered Up keycap
+            Row(horizontalArrangement = Arrangement.Center) {
+                StaticGlassKeycap(upLabel, keySize, keySize, upCode in activeKeys)
             }
-
-            chevron(Offset(cx, r * 0.28f), 0f, -1f, upCode in activeKeys)
-            chevron(Offset(cx, this.size.height - r * 0.28f), 0f, 1f, downCode in activeKeys)
-            chevron(Offset(r * 0.28f, cy), -1f, 0f, leftCode in activeKeys)
-            chevron(Offset(this.size.width - r * 0.28f, cy), 1f, 0f, rightCode in activeKeys)
-
-            // Floating frosted thumb puck
-            val puckCenter = Offset(cx + thumbOffset.x * 0.65f, cy + thumbOffset.y * 0.65f)
-            drawCircle(
-                color = if (activeKeys.isNotEmpty()) TcColors.AccentBlue.copy(alpha = 0.42f) else Color(0x36FFFFFF),
-                radius = r * 0.27f,
-                center = puckCenter
-            )
-            drawCircle(
-                color = if (activeKeys.isNotEmpty()) TcColors.AccentBlueBright else Color(0x60FFFFFF),
-                radius = r * 0.27f,
-                center = puckCenter,
-                style = Stroke(width = 1.6f)
-            )
+            // Bottom row: Left, Down, Right keycaps
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                StaticGlassKeycap(leftLabel, keySize, keySize, leftCode in activeKeys)
+                StaticGlassKeycap(downLabel, keySize, keySize, downCode in activeKeys)
+                StaticGlassKeycap(rightLabel, keySize, keySize, rightCode in activeKeys)
+            }
         }
     }
 }
 
 @Composable
-private fun GlassActionButton(
+private fun StaticGlassKeycap(
     label: String,
-    size: Dp,
+    width: Dp,
+    height: Dp,
+    pressed: Boolean
+) {
+    val animScale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = TcMotion.snappySpring(),
+        label = "arrowCapScale"
+    )
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .size(width = width, height = height)
+            .scale(animScale)
+            .clip(shape)
+            .background(
+                if (pressed) {
+                    Brush.verticalGradient(listOf(TcColors.AccentBlueBright, TcColors.AccentBlue))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0x96272C3A), Color(0xB3151822)))
+                }
+            )
+            .border(
+                width = if (pressed) 1.3.dp else 0.85.dp,
+                color = if (pressed) Color(0xD9FFFFFF) else TcColors.GlassBorderStrong,
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = TcColors.TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun GlassKeycapButton(
+    label: String,
+    subLabel: String,
+    width: Dp,
+    height: Dp,
     opacity: Float,
     editMode: Boolean,
     hapticsEnabled: Boolean,
@@ -437,28 +468,29 @@ private fun GlassActionButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val animScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = TcMotion.snappySpring(),
-        label = "keyScale"
+        label = "keycapScale"
     )
+    val shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = Modifier
-            .size(size)
+            .size(width = width, height = height)
             .scale(animScale)
             .alpha(if (pressed) 0.98f else opacity)
-            .clip(CircleShape)
+            .clip(shape)
             .background(
                 if (pressed) {
                     Brush.verticalGradient(listOf(TcColors.AccentBlueBright, TcColors.AccentBlue))
                 } else {
-                    Brush.verticalGradient(listOf(Color(0x78252A38), Color(0x9813161E)))
+                    Brush.verticalGradient(listOf(Color(0x96272C3A), Color(0xB3151822)))
                 }
             )
             .border(
-                width = if (pressed) 1.5.dp else 0.9.dp,
-                color = if (pressed) Color(0xCCFFFFFF) else TcColors.GlassBorderStrong,
-                shape = CircleShape
+                width = if (pressed) 1.4.dp else 0.85.dp,
+                color = if (pressed) Color(0xD9FFFFFF) else TcColors.GlassBorderStrong,
+                shape = shape
             )
             .then(
                 if (!editMode) {
@@ -486,13 +518,24 @@ private fun GlassActionButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = TcColors.TextPrimary,
-            fontSize = if (label.length >= 2) 13.sp else 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                color = TcColors.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            if (subLabel.isNotEmpty()) {
+                Text(
+                    text = subLabel,
+                    color = if (pressed) Color(0xE6FFFFFF) else TcColors.TextMuted,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -515,7 +558,7 @@ private fun CompactBlackBarPill(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        androidx.compose.foundation.layout.Column(
+        Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -533,7 +576,7 @@ private fun LayoutEditorBar(
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    androidx.compose.foundation.layout.Column(
+    Column(
         modifier = modifier
             .frostedGlass(shape = RoundedCornerShape(22.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -602,7 +645,7 @@ private fun LayoutEditorBar(
                 value = settings.gamepadOpacity,
                 onValueChange = { v -> onUpdateSettings { it.copy(gamepadOpacity = v.coerceIn(0.2f, 0.95f)) } },
                 valueRange = 0.2f..0.95f,
-                modifier = Modifier.width(120.dp),
+                modifier = Modifier.width(120.dp).height(30.dp),
                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = TcColors.AccentBlue)
             )
             Text("大小 ${(settings.gamepadScale * 100).roundToInt()}%", color = TcColors.TextSecondary, fontSize = 11.sp)
@@ -610,7 +653,7 @@ private fun LayoutEditorBar(
                 value = settings.gamepadScale,
                 onValueChange = { v -> onUpdateSettings { it.copy(gamepadScale = v.coerceIn(0.75f, 1.35f)) } },
                 valueRange = 0.75f..1.35f,
-                modifier = Modifier.width(120.dp),
+                modifier = Modifier.width(120.dp).height(30.dp),
                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = TcColors.AccentBlue)
             )
         }

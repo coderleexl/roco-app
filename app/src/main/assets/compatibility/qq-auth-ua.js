@@ -10,7 +10,7 @@
     'openmobile.qq.com'
   ]);
   const QQ_AUTH_PATTERNS = Array.from(QQ_AUTH_HOSTS, host => 'https://' + host + '/*');
-  const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+  const MOBILE_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0';
 
   let enabled = true;
   let scriptRegistration = null;
@@ -78,15 +78,31 @@
     );
   }
 
-  if (root.browser?.runtime?.connectNative) {
+  function connectNativeWithRetry(attempt = 0) {
+    if (!root.browser?.runtime?.connectNative) return;
     try {
       const port = root.browser.runtime.connectNative('time_casket_qq_auth');
+      let received = false;
       port.onMessage.addListener(msg => {
-        if (msg && typeof msg.enabled === 'boolean') applyEnabled(msg.enabled);
+        if (msg && typeof msg.enabled === 'boolean') {
+          received = true;
+          applyEnabled(msg.enabled);
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (!received && attempt < 15) {
+          setTimeout(() => connectNativeWithRetry(attempt + 1), 150);
+        }
       });
       port.postMessage({ kind: 'status' });
     } catch (_) {
-      syncContentScript(enabled);
+      if (attempt < 15) setTimeout(() => connectNativeWithRetry(attempt + 1), 150);
     }
   }
+
+  // Register immediately with default enabled=true so first QQ login frame gets Mobile navigator.userAgent.
+  if (root.browser?.contentScripts?.register) {
+    syncContentScript(enabled);
+  }
+  connectNativeWithRetry();
 })(globalThis);

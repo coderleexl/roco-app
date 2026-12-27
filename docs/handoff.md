@@ -1,5 +1,16 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 2）：修复手机 QQ 一键登录误报“请安装最新版” + 键盘方向键帽改造
+
+- **版本**：`0.2.0` / `versionCode 31`。
+- **修复手机 QQ 一键登录 3 秒超时报错（“请安装最新版本的QQ手机版”）**：
+  - 实查腾讯公开 `login_10.js`：`qq-auth-ua.js` 此前未在启动时立即注册 `qq-auth-mobile.js`，导致登录页拿到手机版 HTML 但 `navigator.userAgent` 仍是桌面（`isAndroid=false`），触发跨源 `window.top.location` 异常未能发出 `wtloginmqq://`。现改为启动即注册 + 端口重连重试。
+  - 将登录域移动 UA 改为标准 Android Firefox Mobile UA（不含 `Chrome`），既触发页内直调 `location` 唤起手 Q，又避免腾讯自动拼接 `&schemacallback=googlechrome://`。
+  - `GeckoGameHost.onLoadRequest` 同时核对 `request.triggerUri` 与 `sessionUrls[session]`，避免 `about:blank` 触发源误拦截；`launchExternalQq` 取消强制 `CATEGORY_BROWSABLE` 并按 `com.tencent.mobileqq` → `com.tencent.tim` → `com.tencent.qqlite` 顺序解析与已安装包兜底直调。
+- **按键交互贴合洛克王国**：将原掌机圆形摇杆与 Z/X/Esc 按钮重构为 **桌面键盘风磨砂键帽**（左侧经典倒 T 型 `↑ / ← ↓ →` 支持点按与手指滑切、可选 `WASD`；右侧横条 `空格` + 紧凑 `回车`；预设重命名为「键盘按键 / 极简快捷 / 隐藏按键」）。
+- **本地验证证据**：Node **85/85**、JVM **22/22**、`lintRelease`、`assembleRelease`、`apksigner`、`zipalign -c -P 16 4`、`verify_ruffle_apk.py` 全部通过；本地重签包 `release-assets/time-casket-0.2.0-arm64-local.apk`（`102,968,035` 字节 / **98.20 MB**，SHA256 `916d0e7bf4fdf39f0ad01b1891462dfa0c0ed206e6c3df4ae69014cd6c0cd300`）。
+- **未验证项**：无线 ADB 当前未在线，新包待推送/安装到魅族 21 后由用户实测手 Q 唤起、授权回跳及新键盘键帽手感。
+
 ## 2026-12-27（续）：手机 QQ 快捷授权（分域移动 UA + 白名单深链唤起）
 
 - **版本**：`0.2.0` / `versionCode 30`。
