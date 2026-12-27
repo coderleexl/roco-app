@@ -46,6 +46,8 @@ class RocoApplication : Application() {
         if (::runtime.isInitialized) return
         log.record("app-version", number = BuildConfig.VERSION_CODE)
         ProcessExitDiagnostics.record(this, log)
+        // Start loopback socket bridge before installing extensions so cold first-launch never races.
+        socketBridge
         runtime = GeckoRuntime.create(this, GeckoRuntimeSettings.Builder()
             .remoteDebuggingEnabled(BuildConfig.DEBUG)
             .consoleOutput(BuildConfig.DEBUG && probeMode).debugLogging(false).build())
@@ -55,8 +57,6 @@ class RocoApplication : Application() {
                     compatibilityState = "资源兼容扩展安装失败"
                 } else {
                     gameFrames.install(extension)
-                    // Trigger loopback startup now; the background retries until it is ready.
-                    socketBridge
                     compatibilityState = "正在连接官方服务"
                     extension.setMessageDelegate(object : WebExtension.MessageDelegate {
                         override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {

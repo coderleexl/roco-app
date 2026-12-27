@@ -490,40 +490,48 @@ class GeckoGameHost(
             }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
-            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+            private fun handleExternalScheme(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+                isSubframe: Boolean
+            ): GeckoResult<AllowOrDeny>? {
                 val scheme = Uri.parse(request.uri).scheme?.lowercase()
-                if (scheme !in setOf("https", "http", "about", "resource", "data", "blob")) {
-                    val trustedSource = listOfNotNull(request.triggerUri, sessionUrls[session])
-                        .firstOrNull { QqAuthPolicy.isTrustedAuthSource(it) }
-                    when (QqAuthPolicy.decideExternalLaunch(request.uri, trustedSource, currentSettings.qqMobileAuth)) {
-                        QqLaunchDecision.ALLOW_DIRECT -> {
-                            launchExternalQq(Uri.parse(request.uri), isIntentUri = false, rawUri = request.uri)
-                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                if (scheme in setOf("https", "http", "about", "resource", "data", "blob")) return null
+                val trustedSource = listOfNotNull(request.triggerUri, sessionUrls[session])
+                    .firstOrNull { QqAuthPolicy.isTrustedAuthSource(it) }
+                when (QqAuthPolicy.decideExternalLaunch(request.uri, trustedSource, currentSettings.qqMobileAuth)) {
+                    QqLaunchDecision.ALLOW_DIRECT -> {
+                        launchExternalQq(Uri.parse(request.uri), isIntentUri = false, rawUri = request.uri)
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    QqLaunchDecision.ALLOW_INTENT -> {
+                        launchExternalQq(null, isIntentUri = true, rawUri = request.uri)
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    QqLaunchDecision.DENY_DISABLED -> {
+                        app.log.record("qq-auth-disabled")
+                        if (session == current && !probeMode) {
+                            onToastPill("已在设置中关闭手机 QQ 授权，可使用网页登录")
                         }
-                        QqLaunchDecision.ALLOW_INTENT -> {
-                            launchExternalQq(null, isIntentUri = true, rawUri = request.uri)
-                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    QqLaunchDecision.DENY_UNTRUSTED -> {
+                        app.log.record(if (isSubframe) "subframe-scheme-blocked" else "external-scheme-blocked")
+                        if (!isSubframe && session == current) {
+                            lastError = "网页尝试拉起外部应用，已拦截；请使用网页方式登录"
+                            _state.update { it.copy(lastError = lastError, statusMessage = lastError) }
+                            if (!probeMode) onToastPill("已拦截外部应用跳转，请用网页登录")
                         }
-                        QqLaunchDecision.DENY_DISABLED -> {
-                            app.log.record("qq-auth-disabled")
-                            if (session == current && !probeMode) {
-                                onToastPill("已在设置中关闭手机 QQ 授权，可使用网页登录")
-                            }
-                            return GeckoResult.fromValue(AllowOrDeny.DENY)
-                        }
-                        QqLaunchDecision.DENY_UNTRUSTED -> {
-                            app.log.record("external-scheme-blocked")
-                            if (session == current) {
-                                lastError = "网页尝试拉起外部应用，已拦截；请使用网页方式登录"
-                                _state.update { it.copy(lastError = lastError, statusMessage = lastError) }
-                                if (!probeMode) onToastPill("已拦截外部应用跳转，请用网页登录")
-                            }
-                            return GeckoResult.fromValue(AllowOrDeny.DENY)
-                        }
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
                     }
                 }
-                return null
             }
+
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? =
+                handleExternalScheme(session, request, isSubframe = false)
+
+            override fun onSubframeLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? =
+                handleExternalScheme(session, request, isSubframe = true)
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
                 if (windows.size >= 5) {

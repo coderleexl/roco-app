@@ -1,5 +1,19 @@
 # 开发交接（2026-12-27）
 
+## 2026-12-27（续 4）：重写 GeckoView `onSubframeLoadRequest` 接管子帧 QQ 深链（code 33）
+
+- **版本**：`0.2.0` / `versionCode 33`。
+- **根因实锤**：用 `javap` 检查 `geckoview-158` 的 `NavigationDelegate` 确认子 iframe 导航走 `onSubframeLoadRequest` 而非 `onLoadRequest`；同时 `dumpsys package com.tencent.mobileqq` 确认魅族 21 上的手 Q `.activity.JumpActivity` 具备完整 `wtloginmqq`/`mqqapi` `VIEW + BROWSABLE + DEFAULT` 过滤器。此前未重写 `onSubframeLoadRequest` 导致 `#mainiframe` 内的 `wtloginmqq://` 从未进入原生代码。
+- **修复**：`GeckoGameHost` 将 `handleExternalScheme` 同时接入 `onLoadRequest` 与 `onSubframeLoadRequest`（仅处理非 `http/https/about/resource/data/blob` 协议，严格复用 `QqAuthPolicy` 可信来源与包名白名单）。
+
+## 2026-12-27（续 3）：修复首次安装冷启动竞态与无缝全屏过渡（code 32）
+
+- **版本**：`0.2.0` / `versionCode 32`。
+- **修复首次安装打开停在顶栏/需手动点地球才进游戏的问题**：
+  - `RocoApplication.startBrowser()` 改为在安装内置扩展前提前预热启动 `GameSocketBridge`，避免全新冷装初始化 Gecko 配置目录时 `socket-background.js` 提前抢跑失败导致 `waitForExtension` 跳过自动加载官网。
+  - `socket-background.js` 启动重试窗口由 `20×100ms` 放宽至 `60×200ms`（最长 12s）。
+  - `TimeCasketScreen` 冷启动遮罩平滑覆盖首次全屏就绪前的加载阶段（出错、弹窗或退出全屏时立即放行），避免闪出浏览器顶栏。
+
 ## 2026-12-27（续 2）：修复手机 QQ 一键登录误报“请安装最新版” + 键盘方向键帽改造
 
 - **版本**：`0.2.0` / `versionCode 31`。

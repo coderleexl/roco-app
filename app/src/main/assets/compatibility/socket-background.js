@@ -11,7 +11,7 @@ async function native(kind) {
   } finally { clearTimeout(timer); }
 }
 async function prepareSockets() {
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
     try {
       const response = await native('config');
       const config = typeof response === 'string' ? JSON.parse(response) : response;
@@ -26,7 +26,7 @@ async function prepareSockets() {
       }
       await native('ready');
       return;
-    } catch (_) { await new Promise(resolve => setTimeout(resolve, 100)); }
+    } catch (_) { await new Promise(resolve => setTimeout(resolve, 200)); }
   }
   native('failed').catch(() => {});
 }

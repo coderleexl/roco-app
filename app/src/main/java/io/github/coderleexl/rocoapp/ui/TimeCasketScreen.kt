@@ -129,9 +129,10 @@ fun TimeCasketScreen(
                 }
             }
 
-            // Cold-start obsidian splash curtain (only before initial URL appears)
+            // Cold-start obsidian splash curtain (covers initial cold boot seamlessly into fullscreen)
             LaunchCurtain(
-                visible = hostState.isLoading && hostState.sanitizedUrl.isEmpty() && hostState.lastError.isEmpty(),
+                visible = hostState.lastError.isEmpty() && hostState.isLoading &&
+                    (hostState.sanitizedUrl.isEmpty() || (hostState.isGameModeRequested && !hostState.isGameOnlyActive && !hostState.isPopupWindow)),
                 statusText = hostState.statusMessage,
                 progress = hostState.progress
             )
